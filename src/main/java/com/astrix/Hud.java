@@ -93,7 +93,7 @@ public final class Hud {
         if (Config.on[Config.SPOTIFY] && (Spotify.running || editing)) {
             open(c, Config.SPOTIFY, 190, 68);
             Draw.round(c, 6, 6, 42, 42, 8, 0x33FFFFFF);
-            if (Spotify.art.isEmpty()) Images.logo(c, 12, 12, 30, Config.size[Config.SPOTIFY]);
+            if (Spotify.art.isEmpty()) Draw.text(c, "♪", 24, 22, accent);
             else Images.art(c, Spotify.art, 7, 7, 40, Config.size[Config.SPOTIFY]);
             String song = Spotify.song.isEmpty() ? "Включите музыку" : Spotify.song;
             Draw.text(c, Draw.fit(song, 106), 54, 8, Draw.WHITE);

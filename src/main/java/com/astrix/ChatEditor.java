@@ -8,6 +8,7 @@ import net.minecraft.client.gui.screen.ChatScreen;
 public final class ChatEditor {
     private static final int GRID = 5;
     private static int dragging = -1;
+    private static float slide;
     private static double grabX, grabY;
 
     public static void register() {
@@ -28,15 +29,18 @@ public final class ChatEditor {
                 Popup.drag(mouseX);
             });
             ScreenEvents.afterRender(screen).register((s, c, mouseX, mouseY, delta) -> {
-                button(c, 4, "Сетка вкл", Config.grid);
-                button(c, 62, "Сетка выкл", !Config.grid);
+                slide += ((Config.grid ? 0f : 1f) - slide) * Math.min(1f, delta * 0.45f);
+                Draw.round(c, 4, 4, 120, 18, 9, 0xEE0E0D1A);
+                Draw.round(c, 6 + slide * 58, 6, 58, 14, 7, Config.accent());
+                label(c, 6, "Сетка вкл", Config.grid);
+                label(c, 64, "Сетка выкл", !Config.grid);
                 Popup.render(c);
             });
 
             ScreenMouseEvents.allowMouseClick(screen).register((s, mouseX, mouseY, button) -> {
                 if (Popup.click(mouseX, mouseY, button)) return false;
-                if (button == 0 && mouseY >= 4 && mouseY < 20 && mouseX >= 4 && mouseX < 120) {
-                    Config.grid = mouseX < 60;
+                if (button == 0 && mouseY >= 4 && mouseY < 22 && mouseX >= 4 && mouseX < 124) {
+                    Config.grid = mouseX < 64;
                     Config.save();
                     return false;
                 }
@@ -73,9 +77,8 @@ public final class ChatEditor {
         });
     }
 
-    private static void button(net.minecraft.client.gui.DrawContext c, int x, String label, boolean selected) {
-        Draw.round(c, x, 4, 56, 16, 5, selected ? (Config.accent() & 0xFFFFFF) | 0xAA000000 : 0xCC0E0D1A);
-        Draw.text(c, label, x + (56 - Draw.width(label)) / 2, 8, Draw.WHITE);
+    private static void label(net.minecraft.client.gui.DrawContext c, int x, String text, boolean selected) {
+        Draw.text(c, text, x + (58 - Draw.width(text)) / 2, 8, selected ? 0xFF100C24 : Draw.WHITE);
     }
 
     private static void move(int width, int height, double mouseX, double mouseY) {

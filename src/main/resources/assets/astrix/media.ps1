@@ -4,6 +4,7 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function Await($op, $type) { $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $task.Wait(3000) | Out-Null; $task.Result }
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
 $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
 $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 $last = ''; $art = ''; $count = 0
@@ -22,10 +23,11 @@ while ($true) {
                 $count = ($count + 1) % 4
                 $art = Join-Path $env:TEMP "astrix-cover-$count.img"
                 $file = [System.IO.File]::Create($art)
-                [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream).CopyTo($file)
+                $method = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [type[]]@([Windows.Storage.Streams.IInputStream]))
+                $method.Invoke($null, @($stream)).CopyTo($file)
                 $file.Close()
                 $last = $name
-            } catch { $art = '' }
+            } catch { $art = ''; [Console]::Error.WriteLine("cover: $_") }
         }
         $position = $time.Position.TotalSeconds
         if ($playing) { $position += ([DateTimeOffset]::Now - $time.LastUpdatedTime).TotalSeconds }

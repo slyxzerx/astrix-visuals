@@ -66,7 +66,7 @@ public final class Images {
                 art = null;
             }
         }
-        draw(c, "art" + artVersion, art == null ? logo() : art, false, x, y, size, scale, -1);
+        draw(c, "art" + artVersion, art == null ? new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB) : art, false, x, y, size, scale, -1);
     }
 
     public static void logo(DrawContext c, int x, int y, int size, float scale) {

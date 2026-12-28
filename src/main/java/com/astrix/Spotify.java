@@ -45,7 +45,7 @@ public final class Spotify {
         java.util.List<String> command = new java.util.ArrayList<>(java.util.List.of(
                 "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file.toString()));
         command.addAll(java.util.List.of(args));
-        return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.appendTo(Config.dir().resolve("astrix-media.log").toFile())).start();
     }
 
     public static void seek(float share) {

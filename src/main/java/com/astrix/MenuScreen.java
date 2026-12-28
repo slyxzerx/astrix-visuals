@@ -52,6 +52,7 @@ public class MenuScreen extends Screen {
             rows.add(new Row("Свой дождь", -1, "rain", "rain"));
             rows.add(new Row("Небо: " + Sky.NAMES[(int) Config.num("sky", 0)], -1, "sky", null));
             rows.add(new Row("Туман в цвет", -1, "fog", "fogDistance"));
+            rows.add(new Row("Target ESP: " + TargetEsp.NAMES[(int) Config.num("espStyle", 0)], -1, "targetEsp", null));
         } else if (tab == 1) {
             rows.add(module(Config.COORDS));
             rows.add(module(Config.KEYS));
@@ -241,6 +242,8 @@ public class MenuScreen extends Screen {
                 } else if (r.module >= 0) {
                     if (button == 1) Popup.open(r.module, mouseX, mouseY, width, height);
                     else Config.on[r.module] = !Config.on[r.module];
+                } else if (r.key.equals("targetEsp") && button == 1) {
+                    Config.set("espStyle", ((int) Config.num("espStyle", 0) + 1) % TargetEsp.NAMES.length);
                 } else if (r.key.equals("sky")) {
                     Config.set("sky", ((int) Config.num("sky", 0) + 1) % Sky.NAMES.length);
                 } else if (r.key.equals("time")) {
