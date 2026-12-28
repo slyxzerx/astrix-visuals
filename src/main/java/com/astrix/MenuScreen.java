@@ -13,12 +13,13 @@ import org.lwjgl.util.tinyfd.TinyFileDialogs;
 public class MenuScreen extends Screen {
     private static final int W = 380;
     private static final int H = 220;
-    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends"};
+    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends", "World"};
     private static final int[][] MODULES = {
             {Config.BRAND, Config.HOTBAR},
             {Config.COORDS, Config.KEYS, Config.EFFECTS},
             {Config.SPOTIFY}};
     private static int tab = 0;
+    private int slider = -1;
     private TextFieldWidget field;
 
     public MenuScreen() {
@@ -74,6 +75,10 @@ public class MenuScreen extends Screen {
                 Draw.round(c, x + W - 46 + (Config.on[id] ? 16 : 0), my + 8.5f, 8, 8, 4, 0xFFFFFFFF);
             }
             Draw.text(c, "ПКМ по модулю: настройки", x + 112, y + H - 18, Draw.MUTED);
+        } else if (tab == 4) {
+            int hours = (int) (Config.time * 24000 / 1000 + 6) % 24;
+            world(c, x + 112, y + 44, "Своё время: " + hours + ":00", Config.customTime, Config.time);
+            world(c, x + 112, y + 96, "Свой дождь: " + Math.round(Config.rain * 100) + "%", Config.customRain, Config.rain);
         } else {
             Draw.round(c, x + 298, y + 49, 70, 18, 6, accent);
             Draw.text(c, "Добавить", x + 333 - Draw.width("Добавить") / 2, y + 54, 0xFF100C24);
@@ -95,6 +100,22 @@ public class MenuScreen extends Screen {
         Popup.render(c);
     }
 
+    private void world(DrawContext c, int x, int y, String label, boolean enabled, float value) {
+        Draw.round(c, x, y, W - 124, 46, 6, 0x14FFFFFF);
+        Draw.text(c, label, x + 8, y + 8, Draw.WHITE);
+        Draw.round(c, x + W - 160, y + 6.5f, 28, 12, 6, enabled ? Config.accent() : 0xFF3B3853);
+        Draw.round(c, x + W - 158 + (enabled ? 16 : 0), y + 8.5f, 8, 8, 4, 0xFFFFFFFF);
+        Draw.round(c, x + 8, y + 31, 240, 4, 2, 0xFF3B3853);
+        Draw.round(c, x + 8 + 240 * value - 4, y + 29, 8, 8, 4, Config.accent());
+    }
+
+    private void slide(double mouseX) {
+        if (slider < 0) return;
+        float v = (float) Math.max(0, Math.min(1, (mouseX - left() - 120) / 240));
+        if (slider == 0) Config.time = v;
+        else Config.rain = v;
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (Popup.click(mouseX, mouseY, button)) return true;
@@ -111,7 +132,22 @@ public class MenuScreen extends Screen {
                 return true;
             }
         }
-        if (tab < 3) {
+        if (tab == 4) {
+            for (int i = 0; i < 2; i++) {
+                int wy = y + 44 + i * 52;
+                if (inside(mouseX, mouseY, x + 112, wy, W - 124, 22)) {
+                    if (i == 0) Config.customTime = !Config.customTime;
+                    else Config.customRain = !Config.customRain;
+                    Config.save();
+                    return true;
+                }
+                if (inside(mouseX, mouseY, x + 112, wy + 24, W - 124, 20)) {
+                    slider = i;
+                    slide(mouseX);
+                    return true;
+                }
+            }
+        } else if (tab < 3) {
             for (int i = 0; i < MODULES[tab].length; i++) {
                 int id = MODULES[tab][i];
                 if (!inside(mouseX, mouseY, x + 112, y + 44 + i * 30, W - 124, 25)) continue;
@@ -174,11 +210,13 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
         Popup.drag(mouseX);
+        slide(mouseX);
         return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        slider = -1;
         if (Popup.release()) return true;
         return super.mouseReleased(mouseX, mouseY, button);
     }

@@ -80,6 +80,11 @@ public final class Hud {
         if (Config.on[Config.SPOTIFY] && (Spotify.running || editing)) {
             open(c, Config.SPOTIFY, 160, 52);
             Draw.text(c, Spotify.playing ? "Spotify" : "Spotify · пауза", 8, 5, accent);
+            for (int i = 0; i < 6; i++) {
+                double wave = Math.abs(Math.sin(System.currentTimeMillis() / (110.0 + i * 37) + i));
+                float bar = Spotify.playing ? 2 + (float) (wave * 9) : 2;
+                Draw.round(c, 128 + i * 4, 14 - bar, 2.5f, bar, 1, accent);
+            }
             String song = Spotify.song.isEmpty() ? "Включите музыку в Spotify" : Spotify.song;
             Draw.text(c, Draw.fit(song, 144), 8, 18, Draw.WHITE);
             for (int i = 0; i < BUTTONS.length; i++) {

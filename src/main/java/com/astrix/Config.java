@@ -19,6 +19,11 @@ public final class Config {
     public static boolean hud = true;
     public static boolean hotbarAnimation = true;
     public static float hue = 0.72f;
+    public static boolean grid = true;
+    public static boolean customTime = false;
+    public static boolean customRain = false;
+    public static float time = 0.25f;
+    public static float rain = 1f;
     public static boolean[] on = new boolean[COUNT];
     public static float[] size = new float[COUNT];
     public static float[] opacity = new float[COUNT];
@@ -72,6 +77,11 @@ public final class Config {
         hotbarAnimation = Boolean.parseBoolean(p.getProperty("anim", "true"));
         hue = read(p, "hue", hue, 0, 1);
         avatar = p.getProperty("avatar", "");
+        grid = Boolean.parseBoolean(p.getProperty("grid", "true"));
+        customTime = Boolean.parseBoolean(p.getProperty("customTime", "false"));
+        customRain = Boolean.parseBoolean(p.getProperty("customRain", "false"));
+        time = read(p, "time", time, 0, 1);
+        rain = read(p, "rain", rain, 0, 1);
         for (int i = 0; i < COUNT; i++) {
             on[i] = Boolean.parseBoolean(p.getProperty("m" + i, "true"));
             size[i] = read(p, "s" + i, 1f, 0.6f, 1.8f);
@@ -90,6 +100,11 @@ public final class Config {
         p.setProperty("anim", String.valueOf(hotbarAnimation));
         p.setProperty("hue", String.valueOf(hue));
         p.setProperty("avatar", avatar);
+        p.setProperty("grid", String.valueOf(grid));
+        p.setProperty("customTime", String.valueOf(customTime));
+        p.setProperty("customRain", String.valueOf(customRain));
+        p.setProperty("time", String.valueOf(time));
+        p.setProperty("rain", String.valueOf(rain));
         for (int i = 0; i < COUNT; i++) {
             p.setProperty("m" + i, String.valueOf(on[i]));
             p.setProperty("s" + i, String.valueOf(size[i]));

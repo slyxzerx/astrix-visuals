@@ -48,16 +48,16 @@ public final class Images {
     }
 
     public static void logo(DrawContext c, int x, int y, int size, float scale) {
-        draw(c, "logo", logo(), false, x, y, size, scale);
+        draw(c, "logo", logo(), false, x, y, size, scale, Config.accent());
     }
 
     public static void avatar(DrawContext c, int x, int y, int size) {
         BufferedImage image = avatar();
-        if (image == null) draw(c, "logo", logo(), false, x, y, size, 1f);
-        else draw(c, "avatar" + version, image, true, x, y, size, 1f);
+        if (image == null) draw(c, "logo", logo(), false, x, y, size, 1f, Config.accent());
+        else draw(c, "avatar" + version, image, true, x, y, size, 1f, -1);
     }
 
-    private static void draw(DrawContext c, String key, BufferedImage source, boolean circle, int x, int y, int size, float scale) {
+    private static void draw(DrawContext c, String key, BufferedImage source, boolean circle, int x, int y, int size, float scale, int color) {
         MinecraftClient mc = MinecraftClient.getInstance();
         int pixels = Math.max(8, (int) Math.round(size * scale * mc.getWindow().getScaleFactor()));
         Identifier id = CACHE.get(key + "_" + pixels);
@@ -79,7 +79,7 @@ public final class Images {
             mc.getTextureManager().registerTexture(id, new NativeImageBackedTexture(image));
             CACHE.put(key + "_" + pixels, id);
         }
-        c.drawTexture(RenderLayer::getGuiTextured, id, x, y, 0f, 0f, size, size, pixels, pixels, pixels, pixels);
+        c.drawTexture(RenderLayer::getGuiTextured, id, x, y, 0f, 0f, size, size, pixels, pixels, pixels, pixels, color);
     }
 
     private static BufferedImage shrink(BufferedImage source, int target) {

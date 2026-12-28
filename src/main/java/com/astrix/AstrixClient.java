@@ -20,6 +20,7 @@ public class AstrixClient implements ClientModInitializer {
                 "Astrix: HUD", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_Y, "Astrix"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            World.tick(client);
             while (menu.wasPressed()) client.setScreen(new MenuScreen());
             while (hud.wasPressed()) {
                 Config.hud = !Config.hud;
