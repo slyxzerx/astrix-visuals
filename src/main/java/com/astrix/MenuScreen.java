@@ -4,26 +4,89 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.text.Text;
+import net.minecraft.util.Util;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class MenuScreen extends Screen {
     private static final int W = 380;
     private static final int H = 220;
-    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends", "World"};
-    private static final int[][] MODULES = {
-            {Config.BRAND, Config.HOTBAR},
-            {Config.COORDS, Config.KEYS, Config.EFFECTS},
-            {Config.SPOTIFY}};
+    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends"};
+    private static final String[] ANIMATIONS = {"Зум", "Слева", "Снизу", "Без анимации"};
+    private static final int ROWS = 6;
     private static int tab = 0;
-    private int slider = -1;
+    private int scroll = 0;
+    private Row sliding;
     private TextFieldWidget field;
+    private final long opened = Util.getMeasuringTimeMs();
+
+    /** module >= 0: HUD module; otherwise a switch stored under key, optionally with a slider. */
+    private record Row(String label, int module, String key, String slider) {}
 
     public MenuScreen() {
         super(Text.literal("Astrix"));
+    }
+
+    private static Row module(int id) {
+        return new Row(Config.NAMES[id], id, null, null);
+    }
+
+    private static Row flag(String label, String key) {
+        return new Row(label, -1, key, null);
+    }
+
+    private List<Row> rows() {
+        List<Row> rows = new ArrayList<>();
+        if (tab == 0) {
+            rows.add(module(Config.BRAND));
+            rows.add(module(Config.HOTBAR));
+            rows.add(new Row("Своё время", -1, "time", "time"));
+            rows.add(new Row("Свой дождь", -1, "rain", "rain"));
+            rows.add(new Row("Небо: " + Sky.NAMES[(int) Config.num("sky", 0)], -1, "sky", null));
+            rows.add(new Row("Туман в цвет", -1, "fog", "fogDistance"));
+        } else if (tab == 1) {
+            rows.add(module(Config.COORDS));
+            rows.add(module(Config.KEYS));
+            rows.add(module(Config.EFFECTS));
+        } else if (tab == 2) {
+            rows.add(module(Config.SPOTIFY));
+            rows.add(flag("Full Bright", "fullBright"));
+            rows.add(flag("Анимация F5", "animF5"));
+            rows.add(flag("Анимация чата", "animChat"));
+            rows.add(flag("Анимация инвентаря", "animInventory"));
+            rows.add(flag("Анимация меню ESC", "animEsc"));
+            rows.add(flag("Убрать тряску", "noShake"));
+            rows.add(flag("Убрать тошноту", "noNausea"));
+            rows.add(flag("Убрать эффект скорости", "noSpeed"));
+            rows.add(flag("Убрать пульсацию тьмы", "noDarkness"));
+            rows.add(flag("Убрать затемнение краёв", "noVignette"));
+            rows.add(flag("Убрать огонь на экране", "noFire"));
+            rows.add(flag("Убрать обледенение", "noFreeze"));
+            rows.add(flag("Убрать скорборд", "noScoreboard"));
+            rows.add(flag("Убрать полосы боссов", "noBossBar"));
+        }
+        return rows;
+    }
+
+    private static boolean enabled(Row r) {
+        if (r.module >= 0) return Config.on[r.module];
+        if (r.key.equals("time")) return Config.customTime;
+        if (r.key.equals("rain")) return Config.customRain;
+        return Config.flag(r.key);
+    }
+
+    private static float value(Row r) {
+        if (r.slider.equals("time")) return Config.time;
+        if (r.slider.equals("rain")) return Config.rain;
+        return Config.num("fogDistance", 0.3f);
     }
 
     private int left() {
@@ -36,7 +99,7 @@ public class MenuScreen extends Screen {
 
     @Override
     protected void init() {
-        field = new TextFieldWidget(textRenderer, left() + 112, top() + 50, 180, 16, Text.literal("Ник друга"));
+        field = new TextFieldWidget(textRenderer, left() + 56, top() + 50, 230, 16, Text.literal("Ник друга"));
         field.setMaxLength(16);
         field.visible = tab == 3;
         addDrawableChild(field);
@@ -45,75 +108,103 @@ public class MenuScreen extends Screen {
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
         renderBackground(c, mouseX, mouseY, delta);
-        int x = left();
-        int y = top();
         int accent = Config.accent();
-        Draw.round(c, x, y, W, H, 10, 0xEE0E0D1A);
-        Draw.round(c, x, y, 100, H, 10, 0x22000000);
-        Images.logo(c, x + 8, y + 8, 24, 1f);
-        Draw.text(c, "Astrix", x + 36, y + 15, Draw.WHITE);
-        for (int i = 0; i < TABS.length; i++) {
-            int ty = y + 42 + i * 22;
-            if (i == tab) Draw.round(c, x + 8, ty, 84, 18, 6, (accent & 0xFFFFFF) | 0x55000000);
-            Draw.text(c, TABS[i], x + 16, ty + 5, i == tab ? Draw.WHITE : Draw.MUTED);
+        double seconds = Util.getMeasuringTimeMs() / 1000.0;
+        // Drifting particles behind the panel
+        for (int i = 0; i < 70; i++) {
+            float speed = 6 + i % 7 * 3;
+            float px = (float) ((i * 97.3 + Math.sin(seconds * 0.6 + i) * 14) % Math.max(1, width));
+            float py = height - (float) ((seconds * speed + i * 53) % (height + 10));
+            float size = 1.5f + i % 3;
+            Draw.round(c, px, py, size, size, size / 2, (accent & 0xFFFFFF) | 0x66000000);
         }
 
-        // Profile in the top right corner
+        int x = left();
+        int y = top();
+        int style = (int) Config.num("menuAnim", 0);
+        float t = Anim.ease(opened, 260);
+        c.getMatrices().push();
+        if (style == 0) {
+            float k = 0.8f + 0.2f * t;
+            c.getMatrices().translate(width / 2f * (1 - k), height / 2f * (1 - k), 0f);
+            c.getMatrices().scale(k, k, 1f);
+        } else if (style == 1) {
+            c.getMatrices().translate(-(1 - t) * (x + W), 0f, 0f);
+        } else if (style == 2) {
+            c.getMatrices().translate(0f, (1 - t) * (height - y), 0f);
+        }
+
+        Draw.round(c, x, y, W, H, 12, 0xEE0E0D1A);
+        Draw.round(c, x, y, 44, H, 12, 0x2A000000);
+        Images.logo(c, x + 10, y + 8, 24, 1f);
+        Draw.text(c, "Astrix", x + 54, y + 10, Draw.WHITE);
+        Draw.text(c, TABS[tab], x + 54, y + 22, accent);
+
         String name = client.getSession().getUsername();
-        int nameWidth = Draw.width(name);
         Images.avatar(c, x + W - 34, y + 8, 24);
-        Draw.text(c, name, x + W - 40 - nameWidth, y + 11, Draw.WHITE);
+        Draw.text(c, name, x + W - 40 - Draw.width(name), y + 11, Draw.WHITE);
         Draw.text(c, "ID: " + name, x + W - 40 - Draw.width("ID: " + name), y + 22, Draw.MUTED);
 
+        ItemStack[] icons = {new ItemStack(Items.ENDER_EYE), new ItemStack(Items.COMPASS),
+                new ItemStack(Items.REDSTONE), new ItemStack(Items.PLAYER_HEAD)};
+        int hovered = -1;
+        for (int i = 0; i < TABS.length; i++) {
+            int ty = y + 42 + i * 30;
+            if (inside(mouseX, mouseY, x + 9, ty, 26, 26)) hovered = i;
+            if (i == tab || hovered == i) Draw.round(c, x + 9, ty, 26, 26, 8, (accent & 0xFFFFFF) | (i == tab ? 0x66000000 : 0x33000000));
+            c.drawItem(icons[i], x + 14, ty + 5);
+        }
+
         if (tab < 3) {
-            for (int i = 0; i < MODULES[tab].length; i++) {
-                int id = MODULES[tab][i];
-                int my = y + 44 + i * 30;
-                Draw.round(c, x + 112, my, W - 124, 25, 6, 0x14FFFFFF);
-                Draw.text(c, Config.NAMES[id], x + 120, my + 8, Draw.WHITE);
-                Draw.round(c, x + W - 48, my + 6.5f, 28, 12, 6, Config.on[id] ? accent : 0xFF3B3853);
-                Draw.round(c, x + W - 46 + (Config.on[id] ? 16 : 0), my + 8.5f, 8, 8, 4, 0xFFFFFFFF);
+            List<Row> rows = rows();
+            for (int i = 0; i < ROWS && scroll + i < rows.size(); i++) {
+                Row r = rows.get(scroll + i);
+                int ry = y + 42 + i * 28;
+                Draw.round(c, x + 54, ry, W - 64, 24, 7, inside(mouseX, mouseY, x + 54, ry, W - 64, 24) ? 0x24FFFFFF : 0x14FFFFFF);
+                Draw.text(c, r.label, x + 62, ry + 8, Draw.WHITE);
+                if (r.slider != null) {
+                    Draw.round(c, x + 200, ry + 10, 110, 4, 2, 0xFF3B3853);
+                    Draw.round(c, x + 200 + 110 * value(r) - 4, ry + 8, 8, 8, 4, accent);
+                }
+                if (r.key != null && r.key.equals("sky")) {
+                    Draw.text(c, "сменить ›", x + W - 18 - Draw.width("сменить ›"), ry + 8, accent);
+                } else {
+                    boolean on = enabled(r);
+                    Draw.round(c, x + W - 46, ry + 6, 28, 12, 6, on ? accent : 0xFF3B3853);
+                    Draw.round(c, x + W - 44 + (on ? 16 : 0), ry + 8, 8, 8, 4, 0xFFFFFFFF);
+                }
             }
-            Draw.text(c, "ПКМ по модулю: настройки", x + 112, y + H - 18, Draw.MUTED);
-        } else if (tab == 4) {
-            int hours = (int) (Config.time * 24000 / 1000 + 6) % 24;
-            world(c, x + 112, y + 44, "Своё время: " + hours + ":00", Config.customTime, Config.time);
-            world(c, x + 112, y + 96, "Свой дождь: " + Math.round(Config.rain * 100) + "%", Config.customRain, Config.rain);
+            if (rows.size() > ROWS) {
+                float part = (H - 50) * ROWS / (float) rows.size();
+                float offset = (H - 50 - part) * scroll / (rows.size() - ROWS);
+                Draw.round(c, x + W - 6, y + 42 + offset, 2, part, 1, accent);
+            }
         } else {
-            Draw.round(c, x + 298, y + 49, 70, 18, 6, accent);
-            Draw.text(c, "Добавить", x + 333 - Draw.width("Добавить") / 2, y + 54, 0xFF100C24);
+            Draw.round(c, x + 298, y + 49, 72, 18, 6, accent);
+            Draw.text(c, "Добавить", x + 334 - Draw.width("Добавить") / 2, y + 54, 0xFF100C24);
             for (int i = 0; i < Math.min(6, Config.friends.size()); i++) {
                 String friend = Config.friends.get(i);
                 int fy = y + 74 + i * 22;
                 boolean online = client.getNetworkHandler() != null && client.getNetworkHandler().getPlayerListEntry(friend) != null;
-                Draw.round(c, x + 112, fy, W - 124, 19, 6, 0x14FFFFFF);
-                Draw.round(c, x + 119, fy + 7, 5, 5, 2.5f, online ? 0xFF4ADE80 : 0xFF6B6785);
-                Draw.text(c, friend, x + 130, fy + 5, Draw.WHITE);
+                Draw.round(c, x + 54, fy, W - 64, 19, 6, 0x14FFFFFF);
+                Draw.round(c, x + 61, fy + 7, 5, 5, 2.5f, online ? 0xFF4ADE80 : 0xFF6B6785);
+                Draw.text(c, friend, x + 72, fy + 5, Draw.WHITE);
                 Draw.text(c, "Написать", x + W - 82, fy + 5, accent);
                 Draw.text(c, "✕", x + W - 24, fy + 5, Draw.MUTED);
             }
         }
-        Draw.round(c, x + 8, y + H - 26, 84, 18, 6, 0x14FFFFFF);
-        Draw.text(c, "Аватарка", x + 50 - Draw.width("Аватарка") / 2, y + H - 21, Draw.WHITE);
 
+        String animation = "Открытие: " + ANIMATIONS[style];
+        Draw.round(c, x + 54, y + H - 0, Draw.width(animation) + 16, 16, 6, 0xCC0E0D1A);
+        Draw.text(c, animation, x + 62, y + H + 4, Draw.MUTED);
         if (field.visible) field.render(c, mouseX, mouseY, delta);
+        if (hovered >= 0) {
+            int ty = y + 46 + hovered * 30;
+            Draw.round(c, x - Draw.width(TABS[hovered]) - 14, ty, Draw.width(TABS[hovered]) + 12, 18, 6, 0xF2141226);
+            Draw.text(c, TABS[hovered], x - Draw.width(TABS[hovered]) - 8, ty + 5, Draw.WHITE);
+        }
+        c.getMatrices().pop();
         Popup.render(c);
-    }
-
-    private void world(DrawContext c, int x, int y, String label, boolean enabled, float value) {
-        Draw.round(c, x, y, W - 124, 46, 6, 0x14FFFFFF);
-        Draw.text(c, label, x + 8, y + 8, Draw.WHITE);
-        Draw.round(c, x + W - 160, y + 6.5f, 28, 12, 6, enabled ? Config.accent() : 0xFF3B3853);
-        Draw.round(c, x + W - 158 + (enabled ? 16 : 0), y + 8.5f, 8, 8, 4, 0xFFFFFFFF);
-        Draw.round(c, x + 8, y + 31, 240, 4, 2, 0xFF3B3853);
-        Draw.round(c, x + 8 + 240 * value - 4, y + 29, 8, 8, 4, Config.accent());
-    }
-
-    private void slide(double mouseX) {
-        if (slider < 0) return;
-        float v = (float) Math.max(0, Math.min(1, (mouseX - left() - 120) / 240));
-        if (slider == 0) Config.time = v;
-        else Config.rain = v;
     }
 
     @Override
@@ -121,45 +212,49 @@ public class MenuScreen extends Screen {
         if (Popup.click(mouseX, mouseY, button)) return true;
         int x = left();
         int y = top();
-        if (inside(mouseX, mouseY, x + W - 34, y + 8, 24, 24) || inside(mouseX, mouseY, x + 8, y + H - 26, 84, 18)) {
+        if (inside(mouseX, mouseY, x + W - 34, y + 8, 24, 24)) {
             chooseAvatar();
             return true;
         }
+        if (inside(mouseX, mouseY, x + 54, y + H, 130, 16)) {
+            Config.set("menuAnim", ((int) Config.num("menuAnim", 0) + 1) % ANIMATIONS.length);
+            Config.save();
+            return true;
+        }
         for (int i = 0; i < TABS.length; i++) {
-            if (inside(mouseX, mouseY, x + 8, y + 42 + i * 22, 84, 18)) {
+            if (inside(mouseX, mouseY, x + 9, y + 42 + i * 30, 26, 26)) {
                 tab = i;
+                scroll = 0;
                 field.visible = tab == 3;
                 return true;
             }
         }
-        if (tab == 4) {
-            for (int i = 0; i < 2; i++) {
-                int wy = y + 44 + i * 52;
-                if (inside(mouseX, mouseY, x + 112, wy, W - 124, 22)) {
-                    if (i == 0) Config.customTime = !Config.customTime;
-                    else Config.customRain = !Config.customRain;
-                    Config.save();
-                    return true;
-                }
-                if (inside(mouseX, mouseY, x + 112, wy + 24, W - 124, 20)) {
-                    slider = i;
+        if (tab < 3) {
+            List<Row> rows = rows();
+            for (int i = 0; i < ROWS && scroll + i < rows.size(); i++) {
+                Row r = rows.get(scroll + i);
+                int ry = y + 42 + i * 28;
+                if (!inside(mouseX, mouseY, x + 54, ry, W - 64, 24)) continue;
+                if (r.slider != null && inside(mouseX, mouseY, x + 195, ry, 120, 24)) {
+                    sliding = r;
                     slide(mouseX);
-                    return true;
+                } else if (r.module >= 0) {
+                    if (button == 1) Popup.open(r.module, mouseX, mouseY, width, height);
+                    else Config.on[r.module] = !Config.on[r.module];
+                } else if (r.key.equals("sky")) {
+                    Config.set("sky", ((int) Config.num("sky", 0) + 1) % Sky.NAMES.length);
+                } else if (r.key.equals("time")) {
+                    Config.customTime = !Config.customTime;
+                } else if (r.key.equals("rain")) {
+                    Config.customRain = !Config.customRain;
+                } else {
+                    Config.toggle(r.key);
                 }
-            }
-        } else if (tab < 3) {
-            for (int i = 0; i < MODULES[tab].length; i++) {
-                int id = MODULES[tab][i];
-                if (!inside(mouseX, mouseY, x + 112, y + 44 + i * 30, W - 124, 25)) continue;
-                if (button == 1) Popup.open(id, mouseX, mouseY, width, height);
-                else {
-                    Config.on[id] = !Config.on[id];
-                    Config.save();
-                }
+                Config.save();
                 return true;
             }
         } else {
-            if (inside(mouseX, mouseY, x + 298, y + 49, 70, 18)) {
+            if (inside(mouseX, mouseY, x + 298, y + 49, 72, 18)) {
                 addFriend();
                 return true;
             }
@@ -177,6 +272,20 @@ public class MenuScreen extends Screen {
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private void slide(double mouseX) {
+        if (sliding == null) return;
+        float v = (float) Math.max(0, Math.min(1, (mouseX - left() - 200) / 110));
+        if (sliding.slider.equals("time")) Config.time = v;
+        else if (sliding.slider.equals("rain")) Config.rain = v;
+        else Config.set("fogDistance", v);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        scroll = Math.max(0, Math.min(Math.max(0, rows().size() - ROWS), scroll - (int) Math.signum(vertical)));
+        return true;
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {
@@ -216,7 +325,8 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        slider = -1;
+        sliding = null;
+        Config.save();
         if (Popup.release()) return true;
         return super.mouseReleased(mouseX, mouseY, button);
     }

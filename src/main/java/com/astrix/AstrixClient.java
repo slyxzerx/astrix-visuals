@@ -14,6 +14,8 @@ public class AstrixClient implements ClientModInitializer {
         Config.load();
         ChatEditor.register();
         Spotify.start();
+        Sky.register();
+        Anim.register();
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Astrix: меню", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Astrix"));
         KeyBinding hud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -21,6 +23,7 @@ public class AstrixClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             World.tick(client);
+            Extras.tick(client);
             while (menu.wasPressed()) client.setScreen(new MenuScreen());
             while (hud.wasPressed()) {
                 Config.hud = !Config.hud;

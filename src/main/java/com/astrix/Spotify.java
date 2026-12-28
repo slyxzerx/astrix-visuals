@@ -22,6 +22,69 @@ public final class Spotify {
     public static volatile boolean playing;
     public static volatile String song = "";
     private static Keys keys;
+    public static volatile String art = "";
+    private static volatile double position, length;
+    private static volatile long updated;
+
+    public static float progress() {
+        if (length <= 0) return 0f;
+        double now = position + (playing ? (System.currentTimeMillis() - updated) / 1000.0 : 0);
+        return (float) Math.max(0, Math.min(1, now / length));
+    }
+
+    public static String clock(float share) {
+        int seconds = (int) (length * share);
+        return String.format("%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    private static Process script(String... args) throws java.io.IOException {
+        java.nio.file.Path file = Config.dir().resolve("astrix-media.ps1");
+        try (java.io.InputStream in = Spotify.class.getResourceAsStream("/assets/astrix/media.ps1")) {
+            java.nio.file.Files.copy(in, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        java.util.List<String> command = new java.util.ArrayList<>(java.util.List.of(
+                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file.toString()));
+        command.addAll(java.util.List.of(args));
+        return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    }
+
+    public static void seek(float share) {
+        if (!Platform.isWindows() || length <= 0) return;
+        position = length * share;
+        updated = System.currentTimeMillis();
+        try {
+            script("-Seek", String.valueOf((long) (position * 10_000_000L)));
+        } catch (java.io.IOException e) {
+            System.err.println("Astrix: seek failed: " + e.getMessage());
+        }
+    }
+
+    private static void watch() {
+        try {
+            Process process = script("-ParentId", String.valueOf(ProcessHandle.current().pid()));
+            Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
+            var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] part = line.split("\t", -1);
+                if (part.length < 5) continue;
+                try {
+                    position = Double.parseDouble(part[1]);
+                    length = Double.parseDouble(part[2]);
+                    updated = System.currentTimeMillis();
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                song = part[0];
+                playing = part[3].equals("1");
+                art = part[4];
+                running = true;
+            }
+        } catch (java.io.IOException e) {
+            System.err.println("Astrix: media info not available: " + e.getMessage());
+        }
+    }
 
     public static void start() {
         if (!Platform.isWindows()) return;
@@ -40,6 +103,9 @@ public final class Spotify {
         }, "astrix-spotify");
         thread.setDaemon(true);
         thread.start();
+        Thread media = new Thread(Spotify::watch, "astrix-media");
+        media.setDaemon(true);
+        media.start();
     }
 
     private static void poll() {
@@ -66,8 +132,11 @@ public final class Spotify {
             return true;
         }, null);
         running = found[0] != null;
-        playing = running && found[0].contains(" - ");
-        if (playing) song = found[0];
+        // The media session is more precise; use the title only while it is silent
+        if (System.currentTimeMillis() - updated > 5000) {
+            playing = running && found[0].contains(" - ");
+            if (playing) song = found[0];
+        }
     }
 
     public static void press(int key) {

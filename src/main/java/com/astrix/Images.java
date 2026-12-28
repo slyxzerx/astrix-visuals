@@ -47,6 +47,28 @@ public final class Images {
         return avatar;
     }
 
+    private static String artPath = "";
+    private static BufferedImage art;
+    private static int artVersion;
+
+    public static void art(DrawContext c, String path, int x, int y, int size, float scale) {
+        if (!path.equals(artPath)) {
+            artPath = path;
+            CACHE.entrySet().removeIf(e -> {
+                if (!e.getKey().startsWith("art")) return false;
+                MinecraftClient.getInstance().getTextureManager().destroyTexture(e.getValue());
+                return true;
+            });
+            artVersion++;
+            try {
+                art = ImageIO.read(new File(path));
+            } catch (IOException e) {
+                art = null;
+            }
+        }
+        draw(c, "art" + artVersion, art == null ? logo() : art, false, x, y, size, scale, -1);
+    }
+
     public static void logo(DrawContext c, int x, int y, int size, float scale) {
         draw(c, "logo", logo(), false, x, y, size, scale, Config.accent());
     }

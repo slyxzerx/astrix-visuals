@@ -17,6 +17,29 @@ public final class Config {
     public static final String[] NAMES = {"Панель Astrix", "Координаты", "Горячие клавиши", "Эффекты", "Spotify", "Кастом хотбар"};
 
     public static boolean hud = true;
+    /** Extra switches and numbers, stored by name. */
+    private static final Properties extra = new Properties();
+
+    public static boolean flag(String key) {
+        return Boolean.parseBoolean(extra.getProperty(key, "false"));
+    }
+
+    public static void toggle(String key) {
+        extra.setProperty(key, String.valueOf(!flag(key)));
+        save();
+    }
+
+    public static float num(String key, float fallback) {
+        try {
+            return Float.parseFloat(extra.getProperty(key, String.valueOf(fallback)));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    public static void set(String key, float value) {
+        extra.setProperty(key, String.valueOf(value));
+    }
     public static boolean hotbarAnimation = true;
     public static float hue = 0.72f;
     public static boolean grid = true;
@@ -73,6 +96,7 @@ public final class Config {
             System.err.println("Astrix: config not loaded: " + e.getMessage());
             return;
         }
+        extra.putAll(p);
         hud = Boolean.parseBoolean(p.getProperty("hud", "true"));
         hotbarAnimation = Boolean.parseBoolean(p.getProperty("anim", "true"));
         hue = read(p, "hue", hue, 0, 1);
@@ -96,6 +120,7 @@ public final class Config {
 
     public static void save() {
         Properties p = new Properties();
+        p.putAll(extra);
         p.setProperty("hud", String.valueOf(hud));
         p.setProperty("anim", String.valueOf(hotbarAnimation));
         p.setProperty("hue", String.valueOf(hue));
