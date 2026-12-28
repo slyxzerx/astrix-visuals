@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "astrix",
+  "version": "1.0.0",
+  "name": "Astrix Visuals",
+  "description": "HUD and visual settings",
+  "environment": "client",
+  "entrypoints": { "client": ["com.astrix.AstrixClient"] },
+  "depends": { "fabricloader": ">=0.16.0", "minecraft": "1.21.4", "fabric-api": "*", "java": ">=21" }
+}
