@@ -10,28 +10,72 @@ import net.minecraft.util.Identifier;
 public final class Draw {
     public static final int WHITE = 0xFFF4F2FF;
     public static final int MUTED = 0xFFA5A1C0;
-    private static final Style FONT = Style.EMPTY.withFont(Identifier.of("astrix", "ui"));
+    /** Extra scale and origin of the panel being drawn, in GUI units. */
+    private static float k = 1f;
+    private static float originX, originY;
+
+    private static double guiScale() {
+        return MinecraftClient.getInstance().getWindow().getScaleFactor();
+    }
 
     private static TextRenderer renderer() {
         return MinecraftClient.getInstance().textRenderer;
     }
 
+    public static void begin(DrawContext c, int x, int y, float scale) {
+        originX = x;
+        originY = y;
+        k = scale;
+        c.getMatrices().push();
+        c.getMatrices().translate((float) x, (float) y, 0f);
+        c.getMatrices().scale(scale, scale, 1f);
+    }
+
+    public static void end(DrawContext c) {
+        c.getMatrices().pop();
+        originX = 0;
+        originY = 0;
+        k = 1f;
+    }
+
+    /** Font rasterised for the current pixel scale, so glyphs map 1:1 to screen pixels. */
+    private static Text styled(String s) {
+        int n = (int) Math.max(1, Math.min(10, Math.round(guiScale() * k)));
+        return Text.literal(s).setStyle(Style.EMPTY.withFont(Identifier.of("astrix", "ui" + n)));
+    }
+
     public static int width(String s) {
-        return renderer().getWidth(Text.literal(s).setStyle(FONT));
+        return renderer().getWidth(styled(s));
     }
 
     public static void text(DrawContext c, String s, int x, int y, int color) {
-        c.drawText(renderer(), Text.literal(s).setStyle(FONT), x, y, color, false);
+        c.drawText(renderer(), styled(s), x, y, color, false);
+    }
+
+    public static String fit(String s, int max) {
+        if (width(s) <= max) return s;
+        while (s.length() > 1 && width(s + "…") > max) s = s.substring(0, s.length() - 1);
+        return s + "…";
+    }
+
+    /** Blurs whatever is already on screen under a rounded area (coordinates of the current panel). */
+    public static void blur(DrawContext c, float x, float y, float w, float h, float radius, float strength) {
+        if (strength < 0.05f) return;
+        double s = guiScale();
+        c.draw();
+        Blur.apply((int) Math.round((originX + x * k) * s), (int) Math.round((originY + y * k) * s),
+                (int) Math.round(w * k * s), (int) Math.round(h * k * s),
+                (int) Math.round(radius * k * s), 1 + Math.round(strength * 4));
     }
 
     /** Rounded rectangle drawn in real screen pixels with smoothed corners. */
     public static void round(DrawContext c, float x, float y, float w, float h, float radius, int color) {
-        double s = MinecraftClient.getInstance().getWindow().getScaleFactor();
+        double s = guiScale() * k;
         int px = (int) Math.round(x * s);
         int py = (int) Math.round(y * s);
         int pw = (int) Math.round(w * s);
         int ph = (int) Math.round(h * s);
-        int r = Math.min((int) Math.round(radius * s), Math.min(pw, ph) / 2);
+        int r = Math.max(0, Math.min((int) Math.round(radius * s), Math.min(pw, ph) / 2));
 
         c.getMatrices().push();
         c.getMatrices().scale((float) (1 / s), (float) (1 / s), 1f);

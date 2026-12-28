@@ -13,6 +13,7 @@ public class AstrixClient implements ClientModInitializer {
     public void onInitializeClient() {
         Config.load();
         ChatEditor.register();
+        Spotify.start();
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Astrix: меню", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Astrix"));
         KeyBinding hud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
