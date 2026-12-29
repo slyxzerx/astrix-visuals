@@ -17,7 +17,7 @@ public class FogMixin {
         var player = MinecraftClient.getInstance().player;
         if (!Config.flag("fog") || player == null || player.isSubmergedInWater() || player.isInLava()
                 || player.hasStatusEffect(StatusEffects.BLINDNESS) || player.hasStatusEffect(StatusEffects.DARKNESS)) return;
-        float end = 24f + Config.num("fogDistance", 0.3f) * 300f;
+        float end = 24f + com.astrix.Features.value("fog", 0) * 300f;
         int color = Config.accent();
         cir.setReturnValue(new Fog(end * 0.25f, end, cir.getReturnValue().shape(),
                 (color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f, 1f));

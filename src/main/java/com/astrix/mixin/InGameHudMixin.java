@@ -1,6 +1,8 @@
 package com.astrix.mixin;
 
 import com.astrix.Config;
+import com.astrix.Crosshair;
+import com.astrix.MotionBlur;
 import com.astrix.Hotbar;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -32,5 +34,15 @@ public class InGameHudMixin {
             at = @At("HEAD"), cancellable = true, require = 0)
     private void astrix$scoreboard(CallbackInfo ci) {
         if (Config.flag("noScoreboard")) ci.cancel();
+    }
+
+    @Inject(method = "render", at = @At("HEAD"), require = 0)
+    private void astrix$blur(CallbackInfo ci) {
+        MotionBlur.apply();
+    }
+
+    @Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true, require = 0)
+    private void astrix$crosshair(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+        if (Config.flag("crosshair") && Crosshair.render(context)) ci.cancel();
     }
 }

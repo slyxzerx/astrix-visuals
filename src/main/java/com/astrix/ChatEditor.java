@@ -47,7 +47,7 @@ public final class ChatEditor {
                 if (button == 0 && Hud.clickSpotify(mouseX, mouseY)) return false;
                 for (int i = 0; i < Config.COUNT; i++) {
                     int[] b = Hud.BOUNDS[i];
-                    if (!Config.on[i] || b[2] == 0 || mouseX < b[0] || mouseX >= b[0] + b[2]
+                    if (!Config.on[i] || b[2] == 0 || !Config.hud || mouseX < b[0] || mouseX >= b[0] + b[2]
                             || mouseY < b[1] || mouseY >= b[1] + b[3]) continue;
                     if (button == 1) {
                         Popup.open(i, mouseX, mouseY, s.width, s.height);

@@ -19,6 +19,7 @@ import java.util.Map;
 public final class Images {
     private static final Map<String, Identifier> CACHE = new HashMap<>();
     private static BufferedImage logo;
+    private static final Map<String, BufferedImage> ICONS = new HashMap<>();
     private static BufferedImage avatar;
     private static String avatarPath = "";
     private static int version;
@@ -67,6 +68,17 @@ public final class Images {
             }
         }
         draw(c, "art" + artVersion, art == null ? new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB) : art, false, x, y, size, scale, -1);
+    }
+
+    public static void icon(DrawContext c, String name, int x, int y, int size, int color) {
+        BufferedImage image = ICONS.computeIfAbsent(name, n -> {
+            try (InputStream in = Images.class.getResourceAsStream("/assets/astrix/textures/ui/" + n + ".png")) {
+                return ImageIO.read(in);
+            } catch (IOException | IllegalArgumentException e) {
+                return new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+            }
+        });
+        draw(c, "icon_" + name, image, false, x, y, size, 1f, color);
     }
 
     public static void logo(DrawContext c, int x, int y, int size, float scale) {

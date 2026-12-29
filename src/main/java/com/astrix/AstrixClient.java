@@ -9,22 +9,25 @@ import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 
 public class AstrixClient implements ClientModInitializer {
+    public static KeyBinding zoom;
+
     @Override
     public void onInitializeClient() {
         Config.load();
         ChatEditor.register();
         Spotify.start();
         Sky.register();
-        TargetEsp.register();
+        WorldFx.register();
+        Combat.register();
         Anim.register();
-        KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "Astrix: меню", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Astrix"));
-        KeyBinding hud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "Astrix: HUD", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_Y, "Astrix"));
+        KeyBinding menu = bind("Astrix: меню", GLFW.GLFW_KEY_RIGHT_SHIFT);
+        KeyBinding hud = bind("Astrix: HUD", GLFW.GLFW_KEY_Y);
+        zoom = bind("Astrix: Zoom", GLFW.GLFW_KEY_C);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            World.tick(client);
             Extras.tick(client);
+            Combat.tick(client);
+            WorldFx.tick(client);
             while (menu.wasPressed()) client.setScreen(new MenuScreen());
             while (hud.wasPressed()) {
                 Config.hud = !Config.hud;
@@ -32,5 +35,9 @@ public class AstrixClient implements ClientModInitializer {
             }
         });
         HudRenderCallback.EVENT.register((context, tickCounter) -> Hud.render(context));
+    }
+
+    private static KeyBinding bind(String name, int key) {
+        return KeyBindingHelper.registerKeyBinding(new KeyBinding(name, InputUtil.Type.KEYSYM, key, "Astrix"));
     }
 }

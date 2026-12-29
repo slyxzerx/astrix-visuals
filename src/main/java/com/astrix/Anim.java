@@ -19,6 +19,7 @@ public final class Anim {
     }
 
     public static float camera() {
+
         Perspective now = MinecraftClient.getInstance().options.getPerspective();
         if (now != perspective) {
             perspective = now;

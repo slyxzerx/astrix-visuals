@@ -28,7 +28,7 @@ public final class Hotbar {
         long now = Util.getMeasuringTimeMs();
         float step = 1f - (float) Math.exp(-(now - lastTime) / 55.0);
         lastTime = now;
-        selector = Config.hotbarAnimation ? selector + (selected - selector) * step : selected;
+        selector = !Config.flag("hotbarStatic") ? selector + (selected - selector) * step : selected;
 
         Draw.begin(c, x, y, k);
         Draw.blur(c, 0, 0, w, h, 7, Config.blur[id]);

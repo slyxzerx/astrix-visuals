@@ -1,0 +1,99 @@
+package com.astrix;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Every switch in the menu, with its styles and sliders. */
+public final class Features {
+    public static final int VISUALS = 0, HUD = 1, UTILITIES = 2;
+
+    /** panel >= 0 means a HUD panel, otherwise a feature stored under key. */
+    public record Feature(int tab, int panel, String key, String name, String[] styles, String[] sliders, float[] defaults) {
+        public boolean on() {
+            return panel >= 0 ? Config.on[panel] : Config.flag(key);
+        }
+
+        public void toggle() {
+            if (panel >= 0) {
+                Config.on[panel] = !Config.on[panel];
+                Config.save();
+            } else Config.toggle(key);
+        }
+    }
+
+    public static final List<Feature> ALL = new ArrayList<>();
+
+    private static String[] s(String... values) {
+        return values;
+    }
+
+    private static void add(int tab, String key, String name, String[] styles, String[] sliders, float... defaults) {
+        ALL.add(new Feature(tab, -1, key, name, styles, sliders, defaults));
+    }
+
+    private static void panel(int tab, int id) {
+        ALL.add(new Feature(tab, id, null, Config.NAMES[id], s(), s(), new float[0]));
+    }
+
+    public static int style(String key) {
+        return (int) Config.num(key + ".style", 0);
+    }
+
+    /** Slider value 0..1. */
+    public static float value(String key, int index) {
+        for (Feature f : ALL) {
+            if (key.equals(f.key)) return Config.num(key + "." + index, f.defaults[index]);
+        }
+        return 0.5f;
+    }
+
+    static {
+        int v = VISUALS;
+        add(v, "animTab", "Анимация Tab", s(), s());
+        add(v, "animChat", "Анимация чата", s(), s());
+        add(v, "animInventory", "Анимация инвентаря", s(), s());
+        add(v, "animEsc", "Анимация меню ESC", s(), s());
+        add(v, "animF5", "Анимация F5", s(), s());
+        add(v, "aspect", "Aspect Ratio", s(), s("Растяжение"), 0.65f);
+        add(v, "blockOverlay", "Block Overlay", s("Заливка", "Рамка", "Пульс"), s("Яркость"), 0.4f);
+        add(v, "chinaHat", "China Hat", s("Конус", "Радуга", "Каркас"), s("Ширина", "Высота"), 0.5f, 0.35f);
+        add(v, "crosshair", "Crosshair", s("Точка", "Крест", "Круг", "Т"), s("Размер", "Зазор"), 0.4f, 0.3f);
+        add(v, "enchant", "Custom Enchant", s("Волны", "Искры", "Сетка"), s("Яркость"), 0.6f);
+        add(v, "hand", "Custom Hand", s(), s("Влево / вправо", "Вниз / вверх", "Дальность", "Размер"), 0.5f, 0.5f, 0.5f, 0.5f);
+        add(v, "handAnim", "Hand Animations", s("Вращение", "Разрез", "Пульс", "Толчок"), s("Сила"), 0.5f);
+        add(v, "motionBlur", "Motion Blur", s(), s("Сила"), 0.4f);
+        add(v, "hitSound", "Hit Sounds", s("Опыт", "Колокол", "Аметист", "Стрела", "Ксилофон"), s("Тон"), 0.5f);
+        add(v, "fullBright", "Full Bright", s(), s());
+        add(v, "hitBubble", "Hit Bubble", s("Кольцо", "Вспышка", "Звёзды"), s("Размер"), 0.5f);
+        add(v, "hitColor", "Hit Color", s(), s("Прозрачность"), 0.65f);
+        add(v, "hitbox", "Hitbox Customizer", s("Рамка", "Углы", "Заливка"), s("Толщина"), 0.3f);
+        add(v, "hitRange", "Hit Range", s(), s());
+        add(v, "jumpCircle", "Jump Circle", s("Кольцо", "Двойное", "Волна", "Звёздный"), s("Радиус", "Время"), 0.5f, 0.5f);
+        add(v, "nimb", "Nimb", s("Кольцо", "Двойной", "Звёзды"), s("Радиус"), 0.4f);
+        add(v, "targetEsp", "Target ESP", s("Кольцо", "Призраки", "Кристаллы", "Квадрат"), s("Размер", "Скорость"), 0.5f, 0.5f);
+        add(v, "trails", "Trails", s("Лента", "Звёзды", "Кометы", "Точки", "Двойная"), s("Ширина", "Длина", "Высота", "Размытие"), 0.4f, 0.5f, 0.6f, 0.5f);
+        add(v, "particles", "World Particles", s("Светлячки", "Звёзды", "Пузыри"), s("Количество", "Размер"), 0.4f, 0.4f);
+        add(v, "weather", "Weather", s("Дождь", "Снег", "Звёздный дождь"), s("Количество"), 0.5f);
+        add(v, "time", "Время суток", s(), s("Время"), 0.25f);
+        add(v, "sky", "Небо", s("Космос", "Солнечная система", "Чёрная дыра"), s("Размер дыры"), 0.5f);
+        add(v, "fog", "Туман в цвет", s(), s("Расстояние"), 0.3f);
+        add(v, "noShake", "Убрать тряску", s(), s());
+        add(v, "noNausea", "Убрать тошноту", s(), s());
+        add(v, "noSpeed", "Убрать эффект скорости", s(), s());
+        add(v, "noDarkness", "Убрать пульсацию тьмы", s(), s());
+        add(v, "noVignette", "Убрать затемнение краёв", s(), s());
+        add(v, "noFire", "Убрать огонь на экране", s(), s());
+        add(v, "noFreeze", "Убрать обледенение", s(), s());
+        add(v, "noScoreboard", "Убрать скорборд", s(), s());
+        add(v, "noBossBar", "Убрать полосы боссов", s(), s());
+
+        for (int id : new int[]{Config.BRAND, Config.ARMOR, Config.TARGET, Config.COOLDOWNS, Config.EFFECTS, Config.TNT,
+                Config.SATURATION, Config.INVENTORY, Config.TOTEMS, Config.KEYSTROKES, Config.KEYS, Config.FALL,
+                Config.HITS, Config.PROGRESS, Config.COMBO, Config.COORDS, Config.SPOTIFY, Config.HOTBAR}) panel(HUD, id);
+        add(HUD, "lowHp", "Low HP", s("Края", "Пульс"), s("Порог", "Яркость"), 0.4f, 0.5f);
+
+        add(UTILITIES, "optimize", "Оптимизация", s(), s());
+        add(UTILITIES, "zoom", "Zoom (клавиша C)", s(), s("Приближение"), 0.6f);
+        add(UTILITIES, "autoSprint", "Auto Sprint", s(), s());
+    }
+}

@@ -12,7 +12,7 @@ import org.joml.Vector3f;
 
 /** Textured space skies drawn far behind the terrain, so blocks still cover them. */
 public final class Sky {
-    public static final String[] NAMES = {"Обычное", "Космос", "Солнечная система", "Чёрная дыра"};
+    public static final String[] NAMES = {"Космос", "Солнечная система", "Чёрная дыра"};
     private static float distance;
 
     public static void register() {
@@ -24,7 +24,7 @@ public final class Sky {
     }
 
     private static void render(WorldRenderContext context) {
-        int mode = (int) Config.num("sky", 0);
+        int mode = Config.flag("sky") ? Features.style("sky") + 1 : 0;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mode == 0 || context.consumers() == null || context.matrixStack() == null
                 || mc.world == null || mc.world.getRegistryKey() != World.OVERWORLD) return;
@@ -55,7 +55,7 @@ public final class Sky {
             float u = (frame % 6) / 6f;
             float v = (frame / 6) / 6f;
             sprite(context.consumers().getBuffer(layer("blackhole")), m, new Vector3f(-0.35f, 0.62f, -0.7f).normalize(),
-                    0.55f, 0.92f, u, v, u + 1 / 6f, v + 1 / 6f);
+                    0.4f + Features.value("sky", 0) * 0.5f, 0.92f, u, v, u + 1 / 6f, v + 1 / 6f);
         }
     }
 

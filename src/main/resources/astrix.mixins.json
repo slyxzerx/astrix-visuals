@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.astrix.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["InGameHudMixin", "BossBarMixin", "FireMixin", "CameraMixin", "FogMixin"],
+  "client": ["InGameHudMixin", "BossBarMixin", "FireMixin", "CameraMixin", "FogMixin", "OverlayAccessor", "GameRendererMixin", "HeldItemMixin", "PlayerListMixin"],
   "injectors": { "defaultRequire": 1 }
 }
