@@ -33,6 +33,7 @@ public final class Hud {
         int accent = Config.accent();
         boolean editing = mc.currentScreen instanceof ChatScreen;
         extraPanels(c, mc, player, accent, editing);
+        creator(c);
 
         if (Config.on[Config.BRAND]) {
             PlayerListEntry entry = mc.getNetworkHandler() == null ? null
@@ -130,17 +131,19 @@ public final class Hud {
         var inventory = player.getInventory();
 
         if (Config.on[Config.ARMOR]) {
-            open(c, Config.ARMOR, 96, 34);
+            boolean vertical = (int) Config.num("armor.style", 0) == 1;
+            open(c, Config.ARMOR, vertical ? 30 : 96, vertical ? 112 : 34);
             for (int i = 0; i < 4; i++) {
                 ItemStack stack = inventory.armor.get(3 - i);
-                int x = 6 + i * 22;
-                Draw.round(c, x, 4, 18, 18, 5, 0x1CFFFFFF);
+                int x = vertical ? 6 : 6 + i * 22;
+                int y = vertical ? 4 + i * 27 : 4;
+                Draw.round(c, x, y, 18, 18, 5, 0x1CFFFFFF);
                 if (stack.isEmpty()) continue;
-                c.drawItem(stack, x + 1, 5);
+                c.drawItem(stack, x + 1, y + 1);
                 if (stack.isDamageable()) {
                     float left = 1f - stack.getDamage() / (float) stack.getMaxDamage();
-                    Draw.round(c, x, 26, 18, 3, 1.5f, 0x33FFFFFF);
-                    Draw.round(c, x, 26, 18 * left, 3, 1.5f, java.awt.Color.HSBtoRGB(left * 0.33f, 0.7f, 1f) | 0xFF000000);
+                    Draw.round(c, x, y + 21, 18, 3, 1.5f, 0x33FFFFFF);
+                    Draw.round(c, x, y + 21, 18 * left, 3, 1.5f, java.awt.Color.HSBtoRGB(left * 0.33f, 0.7f, 1f) | 0xFF000000);
                 }
             }
             Draw.end(c);
@@ -278,6 +281,14 @@ public final class Hud {
         }
     }
 
+    /** Signature in the bottom right corner. */
+    public static void creator(DrawContext c) {
+        String text = Config.text("creator", "Creator: slyxzerx");
+        if (text.isBlank()) return;
+        Draw.text(c, text, c.getScaledWindowWidth() - Draw.width(text) - 5, c.getScaledWindowHeight() - 13,
+                (Config.accent() & 0xFFFFFF) | 0xC0000000);
+    }
+
     private static void key(DrawContext c, int x, int y, int w, String label, boolean down) {
         Draw.round(c, x, y, w, 20, 5, down ? Config.accent() : 0x2AFFFFFF);
         Draw.text(c, label, x + (w - Draw.width(label)) / 2, y + 6, down ? 0xFF100C24 : Draw.WHITE);
@@ -329,6 +340,7 @@ public final class Hud {
         b[0] = Math.round(Config.pos[id][0] * Math.max(0, c.getScaledWindowWidth() - b[2]));
         b[1] = Math.round(Config.pos[id][1] * Math.max(0, c.getScaledWindowHeight() - b[3]));
         Draw.begin(c, b[0], b[1], k);
+        Draw.shadow(c, w, h, 6, Config.num("sh" + id, 0.45f), 2f + Config.num("shb" + id, 0.5f) * 16f);
         Draw.blur(c, 0, 0, w, h, 6, Config.blur[id]);
         Draw.round(c, 0, 0, w, h, 6, Config.background(Config.opacity[id]));
     }

@@ -12,7 +12,7 @@ import org.joml.Vector3f;
 
 /** Textured space skies drawn far behind the terrain, so blocks still cover them. */
 public final class Sky {
-    public static final String[] NAMES = {"Космос", "Солнечная система", "Чёрная дыра"};
+    public static final String[] NAMES = {"Космос", "Солнечная система", "Чёрная дыра", "Галактика", "Туманность", "Сияние", "Закат"};
     private static float distance;
 
     public static void register() {
@@ -33,7 +33,9 @@ public final class Sky {
         Matrix4f m = context.matrixStack().peek().getPositionMatrix();
         double time = System.currentTimeMillis() / 1000.0;
 
-        dome(context.consumers().getBuffer(layer("space")), m, time * 0.0008);
+        String texture = mode == 4 ? "galaxy" : mode == 5 ? "nebula" : mode == 7 ? "sunset" : "space";
+        dome(context.consumers().getBuffer(layer(texture)), m, mode == 7 ? 0 : time * 0.0008);
+        if (mode == 6) aurora(context.consumers().getBuffer(RenderLayer.getLightning()), m, time);
 
         if (mode == 2) {
             Vector3f sun = new Vector3f(0.2f, 0.75f, -0.62f).normalize();
@@ -51,11 +53,35 @@ public final class Sky {
             }
         }
         if (mode == 3) {
-            int frame = (int) (System.currentTimeMillis() / 80 % 36);
+            int frame = (int) (System.currentTimeMillis() / 90 % 30);
             float u = (frame % 6) / 6f;
-            float v = (frame / 6) / 6f;
+            float v = (frame / 6) / 5f;
             sprite(context.consumers().getBuffer(layer("blackhole")), m, new Vector3f(-0.35f, 0.62f, -0.7f).normalize(),
-                    0.4f + Features.value("sky", 0) * 0.5f, 0.92f, u, v, u + 1 / 6f, v + 1 / 6f);
+                    0.5f + Features.value("sky", 0) * 0.6f, 0.92f, u, v, u + 1 / 6f, v + 1 / 5f);
+        }
+    }
+
+    private static void aurora(VertexConsumer out, Matrix4f m, double time) {
+        int accent = Config.accent() & 0xFFFFFF;
+        float d = distance * 0.9f;
+        for (int band = 0; band < 3; band++) {
+            int color = band == 1 ? accent : band == 0 ? 0x30FF9A : 0x30C8FF;
+            for (int i = 0; i < 90; i++) {
+                Vector3f[] low = new Vector3f[2], high = new Vector3f[2];
+                for (int e = 0; e < 2; e++) {
+                    double a = -2.6 + (i + e) * 0.058 + band * 0.7;
+                    double wave = Math.sin(a * 3 + time * 0.35 + band * 2) * 0.09 + Math.sin(a * 7 - time * 0.5) * 0.04;
+                    double base = 0.32 + band * 0.13 + wave;
+                    low[e] = new Vector3f((float) Math.cos(a), (float) base, (float) Math.sin(a)).normalize().mul(d);
+                    high[e] = new Vector3f((float) Math.cos(a), (float) (base + 0.34), (float) Math.sin(a)).normalize().mul(d);
+                }
+                int alpha = (int) (60 + 45 * Math.sin(i * 0.7 + time * 1.3 + band));
+                int bottom = (alpha << 24) | color;
+                Vector3f[] quad = {low[0], low[1], high[1], high[0]};
+                int[] shade = {bottom, bottom, color, color};
+                for (int k = 0; k < 4; k++) out.vertex(m, quad[k].x, quad[k].y, quad[k].z).color(shade[k]);
+                for (int k = 3; k >= 0; k--) out.vertex(m, quad[k].x, quad[k].y, quad[k].z).color(shade[k]);
+            }
         }
     }
 

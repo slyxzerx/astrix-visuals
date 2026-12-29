@@ -83,6 +83,66 @@ public final class Config {
         return Math.max(min, Math.min(max, num(key, fallback)));
     }
 
+    public static String text(String key, String fallback) {
+        return extra.getProperty(key, fallback);
+    }
+
+    public static void setText(String key, String value) {
+        extra.setProperty(key, value);
+    }
+
+    private static Path profiles() {
+        return dir().resolve("astrix-profiles");
+    }
+
+    public static List<String> profileNames() {
+        try (var files = Files.list(profiles())) {
+            return files.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".properties"))
+                    .map(n -> n.substring(0, n.length() - 11)).sorted().toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    public static void saveProfile(String name) {
+        save();
+        try {
+            Files.createDirectories(profiles());
+            Files.copy(dir().resolve("astrix.properties"), profiles().resolve(name + ".properties"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            setText("profile", name);
+            save();
+        } catch (IOException e) {
+            System.err.println("Astrix: profile not saved: " + e.getMessage());
+        }
+    }
+
+    public static void loadProfile(String name) {
+        // Remember the player's original game options, which must survive a profile switch
+        Properties originals = new Properties();
+        for (String key : extra.stringPropertyNames()) if (key.endsWith("Was")) originals.setProperty(key, extra.getProperty(key));
+        try {
+            Files.copy(profiles().resolve(name + ".properties"), dir().resolve("astrix.properties"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            System.err.println("Astrix: profile not loaded: " + e.getMessage());
+            return;
+        }
+        extra.clear();
+        load();
+        extra.putAll(originals);
+        setText("profile", name);
+        save();
+    }
+
+    public static void deleteProfile(String name) {
+        try {
+            Files.deleteIfExists(profiles().resolve(name + ".properties"));
+        } catch (IOException e) {
+            System.err.println("Astrix: profile not deleted: " + e.getMessage());
+        }
+    }
+
     public static void load() {
         Path file = dir().resolve("astrix.properties");
         if (!Files.exists(file)) return;

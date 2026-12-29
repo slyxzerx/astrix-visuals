@@ -1,54 +1,62 @@
 package com.astrix;
 
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 
-/** While chat is open: grid, dragging, right click settings and Spotify buttons. */
+/** Chat stays normal until a panel is clicked; then the grid and dimming appear. */
 public final class ChatEditor {
-    private static final int GRID = 5;
+    private static final int GRID = 5, SW = 62, SH = 10;
     private static int dragging = -1;
-    private static float slide;
     private static double grabX, grabY;
+    private static boolean editing;
+    private static float slide;
+
+    /** Top left corner of the small grid switch; the corner is chosen with a right click on it. */
+    private static int[] corner(int width, int height) {
+        int at = (int) Config.num("gridCorner", 0);
+        int x = at == 1 || at == 2 ? width - SW - 4 : 4;
+        int y = at >= 2 ? height - SH - 30 : 4;
+        return new int[]{x, y};
+    }
 
     public static void register() {
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (!(screen instanceof ChatScreen)) return;
             dragging = -1;
+            editing = false;
 
             ScreenEvents.beforeRender(screen).register((s, c, mouseX, mouseY, delta) -> {
-                c.fill(0, 0, s.width, s.height, 0x40000000);
-                if (Config.grid) {
-                    int rgb = Config.accent() & 0xFFFFFF;
-                    for (int x = 0; x < s.width; x += GRID) c.fill(x, 0, x + 1, s.height, 0x14000000 | rgb);
-                    for (int y = 0; y < s.height; y += GRID) c.fill(0, y, s.width, y + 1, 0x14000000 | rgb);
-                    c.fill(s.width / 2, 0, s.width / 2 + 1, s.height, 0x80000000 | rgb);
-                    c.fill(0, s.height / 2, s.width, s.height / 2 + 1, 0x80000000 | rgb);
+                if (editing) {
+                    c.fill(0, 0, s.width, s.height, 0x40000000);
+                    if (Config.grid) grid(c, s.width, s.height);
                 }
                 if (dragging >= 0) move(s.width, s.height, mouseX, mouseY);
                 Popup.drag(mouseX);
             });
             ScreenEvents.afterRender(screen).register((s, c, mouseX, mouseY, delta) -> {
-                slide += ((Config.grid ? 0f : 1f) - slide) * Math.min(1f, delta * 0.45f);
-                Draw.round(c, 4, 4, 120, 18, 9, 0xEE0E0D1A);
-                Draw.round(c, 6 + slide * 58, 6, 58, 14, 7, Config.accent());
-                label(c, 6, "Сетка вкл", Config.grid);
-                label(c, 64, "Сетка выкл", !Config.grid);
+                if (editing) toggle(c, s.width, s.height, delta);
                 Popup.render(c);
             });
+            ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scancode, modifiers) -> !Popup.key(key));
 
             ScreenMouseEvents.allowMouseClick(screen).register((s, mouseX, mouseY, button) -> {
                 if (Popup.click(mouseX, mouseY, button)) return false;
-                if (button == 0 && mouseY >= 4 && mouseY < 22 && mouseX >= 4 && mouseX < 124) {
-                    Config.grid = mouseX < 64;
+                int[] at = corner(s.width, s.height);
+                if (editing && mouseX >= at[0] && mouseX < at[0] + SW && mouseY >= at[1] && mouseY < at[1] + SH) {
+                    if (button == 1) Config.set("gridCorner", ((int) Config.num("gridCorner", 0) + 1) % 4);
+                    else Config.grid = mouseX < at[0] + SW / 2.0;
                     Config.save();
                     return false;
                 }
                 if (button == 0 && Hud.clickSpotify(mouseX, mouseY)) return false;
                 for (int i = 0; i < Config.COUNT; i++) {
                     int[] b = Hud.BOUNDS[i];
-                    if (!Config.on[i] || b[2] == 0 || !Config.hud || mouseX < b[0] || mouseX >= b[0] + b[2]
+                    if (!Config.hud || !Config.on[i] || b[2] == 0 || mouseX < b[0] || mouseX >= b[0] + b[2]
                             || mouseY < b[1] || mouseY >= b[1] + b[3]) continue;
+                    editing = true;
                     if (button == 1) {
                         Popup.open(i, mouseX, mouseY, s.width, s.height);
                         return false;
@@ -72,13 +80,29 @@ public final class ChatEditor {
             ScreenEvents.remove(screen).register(s -> {
                 if (dragging >= 0) Config.save();
                 dragging = -1;
+                editing = false;
                 Popup.close();
             });
         });
     }
 
-    private static void label(net.minecraft.client.gui.DrawContext c, int x, String text, boolean selected) {
-        Draw.text(c, text, x + (58 - Draw.width(text)) / 2, 8, selected ? 0xFF100C24 : Draw.WHITE);
+    private static void grid(DrawContext c, int width, int height) {
+        int rgb = Config.accent() & 0xFFFFFF;
+        for (int x = 0; x < width; x += GRID) c.fill(x, 0, x + 1, height, 0x14000000 | rgb);
+        for (int y = 0; y < height; y += GRID) c.fill(0, y, width, y + 1, 0x14000000 | rgb);
+        c.fill(width / 2, 0, width / 2 + 1, height, 0x80000000 | rgb);
+        c.fill(0, height / 2, width, height / 2 + 1, 0x80000000 | rgb);
+    }
+
+    private static void toggle(DrawContext c, int width, int height, float delta) {
+        int[] at = corner(width, height);
+        slide += ((Config.grid ? 0f : 1f) - slide) * Math.min(1f, delta * 0.45f);
+        Draw.begin(c, at[0], at[1], 0.5f);
+        Draw.round(c, 0, 0, 124, 20, 10, 0xEE0E0D1A);
+        Draw.round(c, 2 + slide * 60, 2, 60, 16, 8, Config.accent());
+        Draw.text(c, "Сетка вкл", 32 - Draw.width("Сетка вкл") / 2, 6, Config.grid ? 0xFF100C24 : Draw.WHITE);
+        Draw.text(c, "Сетка выкл", 92 - Draw.width("Сетка выкл") / 2, 6, Config.grid ? Draw.WHITE : 0xFF100C24);
+        Draw.end(c);
     }
 
     private static void move(int width, int height, double mouseX, double mouseY) {
@@ -90,7 +114,7 @@ public final class ChatEditor {
 
     private static float share(double wanted, int free) {
         if (free <= 0) return 0f;
-        double snapped = Math.round(wanted / GRID) * GRID;
+        double snapped = Config.grid ? Math.round(wanted / GRID) * GRID : wanted;
         if (snapped > free - GRID) snapped = free;
         return (float) Math.max(0, Math.min(1, snapped / free));
     }

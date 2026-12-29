@@ -22,7 +22,7 @@ public class HeldItemMixin {
                              CallbackInfo ci) {
         matrices.push();
         float side = hand == Hand.MAIN_HAND ? 1f : -1f;
-        if (Config.flag("hand")) {
+        if (Config.flag("hand") && !item.isEmpty()) {
             matrices.translate(side * (Features.value("hand", 0) - 0.5f), Features.value("hand", 1) - 0.5f,
                     (0.5f - Features.value("hand", 2)) * 1.2f);
             float scale = 0.5f + Features.value("hand", 3);

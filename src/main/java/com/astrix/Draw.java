@@ -65,11 +65,34 @@ public final class Draw {
         c.draw();
         Blur.apply((int) Math.round((originX + x * k) * s), (int) Math.round((originY + y * k) * s),
                 (int) Math.round(w * k * s), (int) Math.round(h * k * s),
-                (int) Math.round(radius * k * s), 1 + Math.round(strength * 4));
+                (int) Math.round(radius(w, h, radius) * k * s), 1 + Math.round(strength * 4));
     }
 
     /** Rounded rectangle drawn in real screen pixels with smoothed corners. */
     public static void round(DrawContext c, float x, float y, float w, float h, float radius, int color) {
+        raw(c, x, y, w, h, radius(w, h, radius), color);
+    }
+
+    /** Applies the user's rounding setting; dots and pills keep their shape. */
+    public static float radius(float w, float h, float radius) {
+        float half = Math.min(w, h) / 2f;
+        if (radius < 4 || radius >= half - 0.5f) return radius;
+        return Math.min(half, radius * Config.num("round", 0.5f) * 2f);
+    }
+
+    /** Shadow fading out on all four sides. */
+    public static void shadow(DrawContext c, float w, float h, float radius, float strength, float spread) {
+        if (strength < 0.02f) return;
+        int layers = 14;
+        float corner = radius(w, h, radius);
+        for (int i = layers; i >= 1; i--) {
+            float d = 1f + spread * i / layers;
+            int alpha = Math.max(1, (int) (strength * 255 * 1.3f / layers * (1.35f - i / (float) layers)));
+            raw(c, -d, -d, w + d * 2, h + d * 2, corner + d, alpha << 24);
+        }
+    }
+
+    private static void raw(DrawContext c, float x, float y, float w, float h, float radius, int color) {
         double s = guiScale() * k;
         int px = (int) Math.round(x * s);
         int py = (int) Math.round(y * s);

@@ -9,7 +9,11 @@ import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 
 public class AstrixClient implements ClientModInitializer {
-    public static KeyBinding zoom;
+    public static boolean zoomHeld() {
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        return mc.currentScreen == null
+                && InputUtil.isKeyPressed(mc.getWindow().getHandle(), (int) Config.num("zoomKey", GLFW.GLFW_KEY_C));
+    }
 
     @Override
     public void onInitializeClient() {
@@ -22,7 +26,6 @@ public class AstrixClient implements ClientModInitializer {
         Anim.register();
         KeyBinding menu = bind("Astrix: меню", GLFW.GLFW_KEY_RIGHT_SHIFT);
         KeyBinding hud = bind("Astrix: HUD", GLFW.GLFW_KEY_Y);
-        zoom = bind("Astrix: Zoom", GLFW.GLFW_KEY_C);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             Extras.tick(client);

@@ -20,7 +20,7 @@ public class GameRendererMixin {
 
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true, require = 0)
     private void astrix$zoom(CallbackInfoReturnable<Float> cir) {
-        boolean held = Config.flag("zoom") && AstrixClient.zoom != null && AstrixClient.zoom.isPressed();
+        boolean held = Config.flag("zoom") && AstrixClient.zoomHeld();
         float target = held ? 1f - 0.85f * Features.value("zoom", 0) : 1f;
         long now = System.nanoTime();
         astrix$zoom += (target - astrix$zoom) * (1f - (float) Math.exp(-(now - astrix$last) / 6.0e7));

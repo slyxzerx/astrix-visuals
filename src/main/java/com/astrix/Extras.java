@@ -103,24 +103,57 @@ public final class Extras {
                 client.getTextureManager().destroyTexture(id);
                 continue;
             }
-            NativeImage image = new NativeImage(128, 128, true);
-            int rgb = Config.accent() & 0xFFFFFF;
-            float strength = Features.value("enchant", 0);
+            NativeImage image = new NativeImage(256, 256, true);
+            float strength = 0.25f + Features.value("enchant", 0);
             int style = Features.style("enchant");
-            for (int y = 0; y < 128; y++) {
-                for (int x = 0; x < 128; x++) {
-                    double a = x * Math.PI * 2 / 128, b = y * Math.PI * 2 / 128;
-                    double v = style == 0 ? Math.pow(Math.abs(Math.sin(a * 2 + b * 3 + Math.sin(a * 3) * 2)), 3)
-                            : style == 1 ? Math.pow(Math.abs(Math.sin(a * 5) * Math.sin(b * 7 + a * 2)), 6)
-                            : (x % 16 < 2 || y % 16 < 2 ? 1 : 0.05);
-                    int r = (int) ((rgb >> 16 & 255) * v * strength);
-                    int g = (int) ((rgb >> 8 & 255) * v * strength);
-                    int bl = (int) ((rgb & 255) * v * strength);
-                    image.setColorArgb(x, y, 0xFF000000 | r << 16 | g << 8 | bl);
+            for (int y = 0; y < 256; y++) {
+                for (int x = 0; x < 256; x++) {
+                    image.setColorArgb(x, y, pixel(style, x * Math.PI * 2 / 256, y * Math.PI * 2 / 256, strength));
                 }
             }
             client.getTextureManager().registerTexture(id, new NativeImageBackedTexture(image));
         }
+    }
+
+    /** One pixel of the glint; every pattern repeats seamlessly (a and b run over a full turn). */
+    private static int pixel(int style, double a, double b, float strength) {
+        double v;
+        float hue = Config.hue;
+        float saturation = 0.55f;
+        switch (style) {
+            case 0 -> v = Math.pow(Math.abs(Math.sin(a * 2 + b * 3 + Math.sin(a * 3) * 2)), 4);
+            case 1 -> v = Math.pow(Math.abs(Math.sin(a * 9 + Math.sin(b * 4)) * Math.sin(b * 11 + Math.sin(a * 5))), 10) * 1.6;
+            case 2 -> v = Math.max(Math.pow(Math.abs(Math.cos(a * 8)), 30), Math.pow(Math.abs(Math.cos(b * 8)), 30));
+            case 3 -> {
+                double cloud = Math.sin(a * 2 + Math.sin(b * 3) * 2) + Math.sin(b * 2 + Math.sin(a * 4));
+                double star = Math.pow(Math.abs(Math.sin(a * 17) * Math.sin(b * 19)), 40) * 2;
+                v = Math.max(0, cloud * 0.35) + star;
+                hue += (float) (cloud * 0.08);
+                saturation = 0.75f;
+            }
+            case 4 -> {
+                v = Math.pow(1 - Math.abs(Math.sin(a * 2 + Math.sin(b * 5) + 0.6 * Math.sin(b * 13 + a * 3))), 14) * 1.5;
+                saturation = 0.35f;
+            }
+            case 5 -> {
+                v = Math.pow(Math.abs(Math.sin(a * 4 + 2 * Math.sin(b * 2)) * Math.sin(b * 3 + Math.sin(a * 6))), 2);
+                hue = 0.02f + (float) v * 0.11f;
+                saturation = 0.9f;
+            }
+            case 6 -> {
+                v = 0.35 + 0.65 * Math.pow(Math.abs(Math.sin(a * 3 + b * 3)), 3);
+                hue = (float) ((a + b) / (Math.PI * 2));
+                saturation = 0.8f;
+            }
+            case 7 -> v = Math.pow(Math.max(Math.abs(Math.sin(a * 5 + b * 3)) * Math.abs(Math.sin(a * 2 - b * 6)), 0), 3)
+                    + Math.pow(Math.abs(Math.sin((a + b) * 4)), 40);
+            default -> {
+                double hex = Math.cos(a * 10) + Math.cos(a * 5 + b * 9) + Math.cos(a * 5 - b * 9);
+                v = Math.pow(Math.max(0, 1 - Math.abs(hex + 0.9)), 3);
+            }
+        }
+        float brightness = (float) Math.max(0, Math.min(1, v * strength));
+        return java.awt.Color.HSBtoRGB(hue - (float) Math.floor(hue), saturation, brightness) | 0xFF000000;
     }
 
     private static void hurtColor(MinecraftClient client) {

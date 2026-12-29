@@ -5,7 +5,7 @@ import java.util.List;
 
 /** Every switch in the menu, with its styles and sliders. */
 public final class Features {
-    public static final int VISUALS = 0, HUD = 1, UTILITIES = 2;
+    public static final int VISUALS = 0, HUD = 1, UTILITIES = 2, ANIMATIONS = 10;
 
     /** panel >= 0 means a HUD panel, otherwise a feature stored under key. */
     public record Feature(int tab, int panel, String key, String name, String[] styles, String[] sliders, float[] defaults) {
@@ -49,18 +49,18 @@ public final class Features {
 
     static {
         int v = VISUALS;
-        add(v, "animTab", "Анимация Tab", s(), s());
-        add(v, "animChat", "Анимация чата", s(), s());
-        add(v, "animInventory", "Анимация инвентаря", s(), s());
-        add(v, "animEsc", "Анимация меню ESC", s(), s());
-        add(v, "animF5", "Анимация F5", s(), s());
+        add(ANIMATIONS, "animTab", "Анимация Tab", s(), s());
+        add(ANIMATIONS, "animChat", "Анимация чата", s(), s());
+        add(ANIMATIONS, "animInventory", "Анимация инвентаря", s(), s());
+        add(ANIMATIONS, "animEsc", "Анимация меню ESC", s(), s());
+        add(ANIMATIONS, "animF5", "Анимация F5", s(), s());
         add(v, "aspect", "Aspect Ratio", s(), s("Растяжение"), 0.65f);
         add(v, "blockOverlay", "Block Overlay", s("Заливка", "Рамка", "Пульс"), s("Яркость"), 0.4f);
         add(v, "chinaHat", "China Hat", s("Конус", "Радуга", "Каркас"), s("Ширина", "Высота"), 0.5f, 0.35f);
         add(v, "crosshair", "Crosshair", s("Точка", "Крест", "Круг", "Т"), s("Размер", "Зазор"), 0.4f, 0.3f);
-        add(v, "enchant", "Custom Enchant", s("Волны", "Искры", "Сетка"), s("Яркость"), 0.6f);
+        add(v, "enchant", "Custom Enchant", s("Волны", "Искры", "Сетка", "Галактика", "Молнии", "Пламя", "Радуга", "Кристалл", "Соты"), s("Яркость"), 0.6f);
         add(v, "hand", "Custom Hand", s(), s("Влево / вправо", "Вниз / вверх", "Дальность", "Размер"), 0.5f, 0.5f, 0.5f, 0.5f);
-        add(v, "handAnim", "Hand Animations", s("Вращение", "Разрез", "Пульс", "Толчок"), s("Сила"), 0.5f);
+        add(ANIMATIONS, "handAnim", "Hand Animations", s("Вращение", "Разрез", "Пульс", "Толчок"), s("Сила"), 0.5f);
         add(v, "motionBlur", "Motion Blur", s(), s("Сила"), 0.4f);
         add(v, "hitSound", "Hit Sounds", s("Опыт", "Колокол", "Аметист", "Стрела", "Ксилофон"), s("Тон"), 0.5f);
         add(v, "fullBright", "Full Bright", s(), s());
@@ -68,14 +68,17 @@ public final class Features {
         add(v, "hitColor", "Hit Color", s(), s("Прозрачность"), 0.65f);
         add(v, "hitbox", "Hitbox Customizer", s("Рамка", "Углы", "Заливка"), s("Толщина"), 0.3f);
         add(v, "hitRange", "Hit Range", s(), s());
-        add(v, "jumpCircle", "Jump Circle", s("Кольцо", "Двойное", "Волна", "Звёздный"), s("Радиус", "Время"), 0.5f, 0.5f);
+        add(v, "jumpCircle", "Jump Circle", s("Кольцо", "Двойное", "Волна", "Звёздный", "Неон", "Логотип", "Портал"), s("Радиус", "Время"), 0.5f, 0.5f);
         add(v, "nimb", "Nimb", s("Кольцо", "Двойной", "Звёзды"), s("Радиус"), 0.4f);
-        add(v, "targetEsp", "Target ESP", s("Кольцо", "Призраки", "Кристаллы", "Квадрат"), s("Размер", "Скорость"), 0.5f, 0.5f);
+        add(v, "targetEsp", "Target ESP", s("Кольцо", "Призраки", "Кристаллы", "Квадрат", "Спираль", "Атом", "Печать", "Корона", "Молнии", "Захват", "Звездопад"), s("Размер", "Скорость"), 0.5f, 0.5f);
         add(v, "trails", "Trails", s("Лента", "Звёзды", "Кометы", "Точки", "Двойная"), s("Ширина", "Длина", "Высота", "Размытие"), 0.4f, 0.5f, 0.6f, 0.5f);
         add(v, "particles", "World Particles", s("Светлячки", "Звёзды", "Пузыри"), s("Количество", "Размер"), 0.4f, 0.4f);
         add(v, "weather", "Weather", s("Дождь", "Снег", "Звёздный дождь"), s("Количество"), 0.5f);
+        add(v, "snowGround", "Снег на земле", s(), s("Толщина"), 0.5f);
+        add(v, "footprints", "Следы на снегу", s(), s("Время"), 0.5f);
+        add(v, "puddles", "Лужи", s(), s("Блеск", "Количество"), 0.6f, 0.5f);
         add(v, "time", "Время суток", s(), s("Время"), 0.25f);
-        add(v, "sky", "Небо", s("Космос", "Солнечная система", "Чёрная дыра"), s("Размер дыры"), 0.5f);
+        add(v, "sky", "Небо", s("Космос", "Солнечная система", "Чёрная дыра", "Галактика", "Туманность", "Сияние", "Закат"), s("Размер дыры"), 0.5f);
         add(v, "fog", "Туман в цвет", s(), s("Расстояние"), 0.3f);
         add(v, "noShake", "Убрать тряску", s(), s());
         add(v, "noNausea", "Убрать тошноту", s(), s());

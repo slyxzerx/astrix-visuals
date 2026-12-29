@@ -67,7 +67,9 @@ public final class Images {
                 art = null;
             }
         }
-        draw(c, "art" + artVersion, art == null ? new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB) : art, false, x, y, size, scale, -1);
+        int corner = Math.round(Config.num("round", 0.5f) * 10);
+        draw(c, "art" + artVersion + "r" + corner, art == null ? new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB) : art,
+                false, x, y, size, scale, -1);
     }
 
     public static void icon(DrawContext c, String name, int x, int y, int size, int color) {
@@ -101,6 +103,14 @@ public final class Images {
             for (int py = 0; py < pixels; py++) {
                 for (int px = 0; px < pixels; px++) {
                     int argb = small.getRGB(px, py);
+                    if (key.startsWith("art")) {
+                        double radius = pixels * 0.45 * Integer.parseInt(key.substring(key.lastIndexOf('r') + 1)) / 10.0;
+                        double dx = Math.max(0, Math.max(radius - px - 0.5, px + 0.5 - (pixels - radius)));
+                        double dy = Math.max(0, Math.max(radius - py - 0.5, py + 0.5 - (pixels - radius)));
+                        double edge = radius - Math.hypot(dx, dy) + 0.5;
+                        int alpha = (int) ((argb >>> 24) * Math.max(0, Math.min(1, edge)));
+                        argb = (alpha << 24) | (argb & 0xFFFFFF);
+                    }
                     if (circle) {
                         double edge = pixels / 2.0 - Math.hypot(px + 0.5 - pixels / 2.0, py + 0.5 - pixels / 2.0);
                         int alpha = (int) ((argb >>> 24) * Math.max(0, Math.min(1, edge)));
