@@ -13,6 +13,16 @@ public final class Draw {
     /** Extra scale and origin of the panel being drawn, in GUI units. */
     private static float k = 1f;
     private static float originX, originY;
+    /** Rounding of the panel being drawn, or -1 for the client wide setting. */
+    private static float panelRounding = -1f;
+
+    public static void rounding(float value) {
+        panelRounding = value;
+    }
+
+    public static float rounding() {
+        return panelRounding >= 0 ? panelRounding : Config.num("round", 0.5f);
+    }
 
     private static double guiScale() {
         return MinecraftClient.getInstance().getWindow().getScaleFactor();
@@ -36,6 +46,7 @@ public final class Draw {
         originX = 0;
         originY = 0;
         k = 1f;
+        panelRounding = -1f;
     }
 
     /** Font rasterised for the current pixel scale, so glyphs map 1:1 to screen pixels. */
@@ -77,7 +88,25 @@ public final class Draw {
     public static float radius(float w, float h, float radius) {
         float half = Math.min(w, h) / 2f;
         if (radius < 4 || radius >= half - 0.5f) return radius;
-        return Math.min(half, radius * Config.num("round", 0.5f) * 2f);
+        return Math.min(half, radius * rounding() * 2f);
+    }
+
+    /** Antialiased circle outline, computed per real screen pixel. */
+    public static void ring(DrawContext c, float cx, float cy, float radius, float thickness, int color) {
+        double s = guiScale();
+        double x = Math.round(cx * s), y = Math.round(cy * s), r = radius * s, half = thickness * s / 2;
+        int reach = (int) Math.ceil(r + half + 1);
+        c.getMatrices().push();
+        c.getMatrices().scale((float) (1 / s), (float) (1 / s), 1f);
+        for (int dy = -reach; dy < reach; dy++) {
+            for (int dx = -reach; dx < reach; dx++) {
+                double cover = Math.min(1, half + 0.5 - Math.abs(Math.hypot(dx + 0.5, dy + 0.5) - r));
+                if (cover <= 0.02) continue;
+                int alpha = (int) ((color >>> 24) * cover);
+                c.fill((int) x + dx, (int) y + dy, (int) x + dx + 1, (int) y + dy + 1, alpha << 24 | (color & 0xFFFFFF));
+            }
+        }
+        c.getMatrices().pop();
     }
 
     /** Shadow fading out on all four sides. */

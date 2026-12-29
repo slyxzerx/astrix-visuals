@@ -103,15 +103,17 @@ public final class Extras {
                 client.getTextureManager().destroyTexture(id);
                 continue;
             }
-            NativeImage image = new NativeImage(256, 256, true);
+            NativeImage image = new NativeImage(512, 512, true);
             float strength = 0.25f + Features.value("enchant", 0);
             int style = Features.style("enchant");
-            for (int y = 0; y < 256; y++) {
-                for (int x = 0; x < 256; x++) {
-                    image.setColorArgb(x, y, pixel(style, x * Math.PI * 2 / 256, y * Math.PI * 2 / 256, strength));
+            for (int y = 0; y < 512; y++) {
+                for (int x = 0; x < 512; x++) {
+                    image.setColorArgb(x, y, pixel(style, x * Math.PI * 2 / 512, y * Math.PI * 2 / 512, strength));
                 }
             }
-            client.getTextureManager().registerTexture(id, new NativeImageBackedTexture(image));
+            NativeImageBackedTexture texture = new NativeImageBackedTexture(image);
+            client.getTextureManager().registerTexture(id, texture);
+            texture.setFilter(true, false);
         }
     }
 

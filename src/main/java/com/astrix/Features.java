@@ -96,7 +96,7 @@ public final class Features {
         add(HUD, "lowHp", "Low HP", s("Края", "Пульс"), s("Порог", "Яркость"), 0.4f, 0.5f);
 
         add(UTILITIES, "optimize", "Оптимизация", s(), s());
-        add(UTILITIES, "zoom", "Zoom (клавиша C)", s(), s("Приближение"), 0.6f);
+        add(UTILITIES, "zoom", "Zoom", s(), s("Приближение"), 0.6f);
         add(UTILITIES, "autoSprint", "Auto Sprint", s(), s());
     }
 }

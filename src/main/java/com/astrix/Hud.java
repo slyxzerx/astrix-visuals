@@ -33,7 +33,6 @@ public final class Hud {
         int accent = Config.accent();
         boolean editing = mc.currentScreen instanceof ChatScreen;
         extraPanels(c, mc, player, accent, editing);
-        creator(c);
 
         if (Config.on[Config.BRAND]) {
             PlayerListEntry entry = mc.getNetworkHandler() == null ? null
@@ -281,14 +280,6 @@ public final class Hud {
         }
     }
 
-    /** Signature in the bottom right corner. */
-    public static void creator(DrawContext c) {
-        String text = Config.text("creator", "Creator: slyxzerx");
-        if (text.isBlank()) return;
-        Draw.text(c, text, c.getScaledWindowWidth() - Draw.width(text) - 5, c.getScaledWindowHeight() - 13,
-                (Config.accent() & 0xFFFFFF) | 0xC0000000);
-    }
-
     private static void key(DrawContext c, int x, int y, int w, String label, boolean down) {
         Draw.round(c, x, y, w, 20, 5, down ? Config.accent() : 0x2AFFFFFF);
         Draw.text(c, label, x + (w - Draw.width(label)) / 2, y + 6, down ? 0xFF100C24 : Draw.WHITE);
@@ -340,6 +331,7 @@ public final class Hud {
         b[0] = Math.round(Config.pos[id][0] * Math.max(0, c.getScaledWindowWidth() - b[2]));
         b[1] = Math.round(Config.pos[id][1] * Math.max(0, c.getScaledWindowHeight() - b[3]));
         Draw.begin(c, b[0], b[1], k);
+        Draw.rounding(Config.num("round" + id, Config.num("round", 0.5f)));
         Draw.shadow(c, w, h, 6, Config.num("sh" + id, 0.45f), 2f + Config.num("shb" + id, 0.5f) * 16f);
         Draw.blur(c, 0, 0, w, h, 6, Config.blur[id]);
         Draw.round(c, 0, 0, w, h, 6, Config.background(Config.opacity[id]));

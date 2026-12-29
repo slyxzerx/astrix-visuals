@@ -12,26 +12,32 @@ import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Random;
 
 public class MenuScreen extends Screen {
     private static final int W = 440;
-    private static final int H = 246;
+    private static final int H = 276;
     private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends", "Configs"};
     private static final String[] ICONS = {"visuals", "hud", "utilities", "friends", "configs"};
     private static final String[] ANIMATIONS = {"Зум", "Слева", "Снизу", "Сборка из частей", "Молния",
             "Чёрная дыра", "Антиматерия", "Глитч", "Без анимации"};
     private static final int FRIENDS = 3, CONFIGS = 4, SETTINGS = 5, PROFILE = 6;
-    private static final int CELL = 187, STEP = 33;
+    private static final int CELL = 187, HEAD = 29, LIST_TOP = 64, LIST_BOTTOM = 260;
     private static final long started = System.currentTimeMillis();
     private static boolean animations;
     private static int tab = 0;
-    private int scroll = 0;
+    private float scroll, scrollTarget;
+    private Features.Feature expanded;
+    private final Map<Features.Feature, Float> progress = new HashMap<>();
+    private final Map<Features.Feature, Settings> boxes = new HashMap<>();
+    private long frame = Util.getMeasuringTimeMs();
     private TextFieldWidget search;
     private TextFieldWidget friend;
-    private TextFieldWidget creator;
     private TextFieldWidget config;
     private long opened = Util.getMeasuringTimeMs();
 
@@ -49,29 +55,22 @@ public class MenuScreen extends Screen {
 
     @Override
     protected void init() {
-        search = new TextFieldWidget(textRenderer, left() + 136, top() + 13, 130, 16, Text.literal("Поиск"));
-        search.setPlaceholder(Text.literal("Поиск..."));
-        search.setChangedListener(text -> scroll = 0);
-        friend = new TextFieldWidget(textRenderer, left() + 56, top() + 46, 270, 16, Text.literal("Ник друга"));
+        search = new TextFieldWidget(textRenderer, left() + W - 160, top() + 40, 150, 18, Text.literal("Поиск"));
+        search.setChangedListener(text -> scrollTarget = 0);
+        friend = new TextFieldWidget(textRenderer, left() + 54, top() + 66, 274, 18, Text.literal("Ник друга"));
         friend.setMaxLength(16);
-        addDrawableChild(search);
-        addDrawableChild(friend);
-        creator = new TextFieldWidget(textRenderer, left() + 150, top() + 166, 270, 16, Text.literal("Подпись"));
-        creator.setMaxLength(48);
-        creator.setText(Config.text("creator", "Creator: slyxzerx"));
-        creator.setChangedListener(text -> Config.setText("creator", text));
-        config = new TextFieldWidget(textRenderer, left() + 56, top() + 46, 270, 16, Text.literal("Имя конфига"));
+        config = new TextFieldWidget(textRenderer, left() + 54, top() + 66, 274, 18, Text.literal("Имя конфига"));
         config.setMaxLength(24);
-        config.setPlaceholder(Text.literal("Имя конфига..."));
-        addDrawableChild(creator);
-        addDrawableChild(config);
+        // Selectable only: they are drawn by hand in the client style
+        addSelectableChild(search);
+        addSelectableChild(friend);
+        addSelectableChild(config);
         show();
     }
 
     private void show() {
         boolean searching = !search.getText().isEmpty();
         friend.visible = tab == FRIENDS && !searching;
-        creator.visible = tab == SETTINGS && !searching;
         config.visible = tab == CONFIGS && !searching;
     }
 
@@ -87,35 +86,57 @@ public class MenuScreen extends Screen {
         return !search.getText().isEmpty() || tab < FRIENDS;
     }
 
-    /** Visuals has a second row of buttons, so its grid starts lower. */
     private boolean chips() {
         return tab == 0 && search.getText().isEmpty();
     }
 
-    private int gridTop() {
-        return top() + (chips() ? 62 : 42);
+    private record Cell(Features.Feature feature, int x, int y, int height) {}
+
+    /** Two independent columns, so an opened card only pushes its own column down. */
+    private List<Cell> layout() {
+        List<Cell> cells = new ArrayList<>();
+        int[] bottom = {0, 0};
+        List<Features.Feature> rows = rows();
+        for (int i = 0; i < rows.size(); i++) {
+            Features.Feature f = rows.get(i);
+            float open = progress.getOrDefault(f, 0f);
+            int height = HEAD + (open > 0 ? Math.round(open * box(f).height()) : 0);
+            int column = i % 2;
+            cells.add(new Cell(f, left() + 54 + column * (CELL + 6), top() + LIST_TOP + bottom[column] - Math.round(scroll), height));
+            bottom[column] += height + 4;
+        }
+        return cells;
     }
 
-    private int lines() {
-        return chips() ? 5 : 6;
+    private Settings box(Features.Feature f) {
+        return boxes.computeIfAbsent(f, Settings::new);
     }
 
-    private int cellX(int i) {
-        return left() + 54 + i % 2 * (CELL + 6);
+    private float maxScroll(List<Cell> cells) {
+        int end = 0;
+        for (Cell cell : cells) end = Math.max(end, cell.y() + cell.height() + Math.round(scroll) - top() - LIST_TOP);
+        return Math.max(0, end - (LIST_BOTTOM - LIST_TOP));
     }
 
-    private int cellY(int i) {
-        return gridTop() + i / 2 * STEP;
-    }
-
-    private int maxScroll() {
-        return Math.max(0, (rows().size() + 1) / 2 - lines());
+    private void animate() {
+        long now = Util.getMeasuringTimeMs();
+        float step = 1f - (float) Math.exp(-Math.min(100, now - frame) / 60.0);
+        frame = now;
+        for (Features.Feature f : Features.ALL) {
+            float target = f == expanded ? 1f : 0f;
+            float value = progress.getOrDefault(f, 0f);
+            if (value == target) continue;
+            value += (target - value) * step;
+            progress.put(f, Math.abs(target - value) < 0.01f ? target : value);
+        }
+        scroll += (scrollTarget - scroll) * step;
     }
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
         renderBackground(c, mouseX, mouseY, delta);
         show();
+        animate();
         int accent = Config.accent();
         double seconds = Util.getMeasuringTimeMs() / 1000.0;
         for (int i = 0; i < 80; i++) {
@@ -132,8 +153,6 @@ public class MenuScreen extends Screen {
         // Styles that build the panel show it only once the pieces have arrived
         if (!(t < 0.7f && (style == 3 || style == 6)) && !(t < 0.3f && style == 4)) panel(c, mouseX, mouseY, delta);
         c.getMatrices().pop();
-        Hud.creator(c);
-        Popup.render(c);
     }
 
     private void intro(DrawContext c, int style, float t) {
@@ -153,11 +172,11 @@ public class MenuScreen extends Screen {
             float p = t / 0.7f;
             for (int i = 0; i < 70; i++) {
                 float tx = x + i % 10 * 42;
-                float ty = y + i / 10 * 35.2f;
+                float ty = y + i / 10 * 39.5f;
                 float away = (1 - p) * (1 - p);
                 float fx = tx + (random.nextFloat() - 0.5f) * width * 1.6f * away;
                 float fy = ty + (random.nextFloat() - 0.5f) * height * 1.6f * away;
-                Draw.round(c, fx, fy, 41, 34, 5, 0xEE0E0D1A);
+                Draw.round(c, fx, fy, 41, 39, 5, 0xEE0E0D1A);
                 Draw.round(c, fx, fy, 41, 2, 1, ((int) ((1 - p) * 255) << 24) | accent);
             }
         } else if (style == 4) {
@@ -245,35 +264,20 @@ public class MenuScreen extends Screen {
         if (gear || tab == SETTINGS) Draw.round(c, x + 9, y + H - 34, 26, 26, 8, (accent & 0xFFFFFF) | 0x44000000);
         Images.icon(c, "settings", x + 13, y + H - 30, 18, tab == SETTINGS || gear ? -1 : Draw.MUTED);
 
+        field(c, search, "Поиск модуля...");
         if (listing()) {
             if (chips()) {
                 chip(c, x + 54, y + 41, "Функции", !animations);
                 chip(c, x + 140, y + 41, "Animations", animations);
             }
-            List<Features.Feature> rows = rows();
-            for (int i = 0; i < lines() * 2 && scroll * 2 + i < rows.size(); i++) {
-                Features.Feature f = rows.get(scroll * 2 + i);
-                int cx = cellX(i), cy = cellY(i);
-                boolean on = f.on();
-                Draw.round(c, cx, cy, CELL, 29, 8, inside(mouseX, mouseY, cx, cy, CELL, 29) ? 0x26FFFFFF : 0x14FFFFFF);
-                if (on) Draw.round(c, cx + 3, cy + 8, 2.5f, 13, 1, accent);
-                boolean styled = f.styles().length > 0;
-                Draw.text(c, Draw.fit(f.name(), CELL - 48), cx + 11, cy + (styled ? 5 : 10), on ? Draw.WHITE : Draw.MUTED);
-                if (styled) Draw.text(c, f.styles()[Features.style(f.key()) % f.styles().length], cx + 11, cy + 17, accent);
-                Draw.round(c, cx + CELL - 34, cy + 9, 26, 11, 5.5f, on ? accent : 0xFF3B3853);
-                Draw.round(c, cx + CELL - 32 + (on ? 15 : 0), cy + 11, 7, 7, 3.5f, 0xFFFFFFFF);
-            }
-            if (maxScroll() > 0) {
-                float space = lines() * STEP;
-                float part = space * lines() / (lines() + maxScroll());
-                Draw.round(c, x + W - 5, gridTop() + (space - part) * scroll / maxScroll(), 2, part, 1, accent);
-            }
-            Draw.text(c, "ЛКМ: вкл/выкл   ПКМ: настройки", x + 54, y + H - 12, Draw.MUTED);
+            list(c, mouseX, mouseY);
+            Draw.text(c, "ЛКМ: вкл/выкл   ПКМ или значок: настройки", x + 54, y + H - 12, Draw.MUTED);
         } else if (tab == FRIENDS) {
-            button(c, x + 336, y + 45, 74, "Добавить", true);
+            field(c, friend, "Ник друга...");
+            button(c, x + 336, y + 66, 94, "Добавить", true);
             for (int i = 0; i < Math.min(7, Config.friends.size()); i++) {
                 String who = Config.friends.get(i);
-                int fy = y + 72 + i * 22;
+                int fy = y + 90 + i * 22;
                 boolean online = client.getNetworkHandler() != null && client.getNetworkHandler().getPlayerListEntry(who) != null;
                 Draw.round(c, x + 54, fy, W - 64, 19, 6, 0x14FFFFFF);
                 Draw.round(c, x + 61, fy + 7, 5, 5, 2.5f, online ? 0xFF4ADE80 : 0xFF6B6785);
@@ -282,48 +286,49 @@ public class MenuScreen extends Screen {
                 Draw.text(c, "✕", x + W - 24, fy + 5, Draw.MUTED);
             }
         } else if (tab == CONFIGS) {
-            button(c, x + 336, y + 45, 74, "Сохранить", true);
+            field(c, config, "Имя конфига...");
+            button(c, x + 336, y + 66, 94, "Сохранить", true);
             List<String> names = Config.profileNames();
             for (int i = 0; i < Math.min(7, names.size()); i++) {
-                int fy = y + 72 + i * 22;
+                int fy = y + 90 + i * 22;
                 boolean current = names.get(i).equals(Config.text("profile", ""));
                 Draw.round(c, x + 54, fy, W - 64, 19, 6, current ? (accent & 0xFFFFFF) | 0x44000000 : 0x14FFFFFF);
                 Draw.text(c, names.get(i), x + 62, fy + 5, Draw.WHITE);
                 Draw.text(c, "Загрузить", x + W - 84, fy + 5, accent);
                 Draw.text(c, "✕", x + W - 24, fy + 5, Draw.MUTED);
             }
-            if (names.isEmpty()) Draw.text(c, "Введите имя и нажмите «Сохранить»", x + 54, y + 74, Draw.MUTED);
+            if (names.isEmpty()) Draw.text(c, "Введите имя и нажмите «Сохранить»", x + 54, y + 92, Draw.MUTED);
         } else if (tab == PROFILE) {
-            Draw.round(c, x + 54, y + 44, W - 64, 82, 10, 0x14FFFFFF);
-            Images.avatar(c, x + 66, y + 53, 64);
-            Draw.text(c, name, x + 142, y + 60, Draw.WHITE);
-            Draw.text(c, "ID для друзей: " + name, x + 142, y + 74, Draw.MUTED);
-            Draw.text(c, "Конфиг: " + Config.text("profile", "не выбран"), x + 142, y + 88, accent);
-            stat(c, x + 54, y + 134, "Удары", String.valueOf(Combat.hits));
-            stat(c, x + 181, y + 134, "Друзья", String.valueOf(Config.friends.size()));
-            stat(c, x + 308, y + 134, "В игре", (System.currentTimeMillis() - started) / 60000 + " мин");
-            button(c, x + 54, y + 186, 140, "Выбрать аватарку", true);
+            Draw.round(c, x + 54, y + 64, W - 64, 82, 10, 0x14FFFFFF);
+            Images.avatar(c, x + 66, y + 73, 64);
+            Draw.text(c, name, x + 142, y + 80, Draw.WHITE);
+            Draw.text(c, "ID для друзей: " + name, x + 142, y + 94, Draw.MUTED);
+            Draw.text(c, "Конфиг: " + Config.text("profile", "не выбран"), x + 142, y + 108, accent);
+            stat(c, x + 54, y + 154, "Удары", String.valueOf(Combat.hits));
+            stat(c, x + 181, y + 154, "Друзья", String.valueOf(Config.friends.size()));
+            stat(c, x + 308, y + 154, "В игре", (System.currentTimeMillis() - started) / 60000 + " мин");
+            button(c, x + 54, y + 206, 140, "Выбрать аватарку", true);
         } else {
+            card(c, x + 54, y + 62, W - 64, 108, "Анимация открытия");
             int current = (int) Config.num("menuAnim", 0);
             for (int i = 0; i < ANIMATIONS.length; i++) {
-                int bx = x + 54 + i % 3 * 127;
-                int by = y + 42 + i / 3 * 29;
-                Draw.round(c, bx, by, 121, 24, 8, i == current ? accent : 0x1CFFFFFF);
-                Draw.text(c, ANIMATIONS[i], bx + 60 - Draw.width(ANIMATIONS[i]) / 2, by + 8, i == current ? 0xFF100C24 : Draw.WHITE);
+                int bx = x + 62 + i % 3 * 122;
+                int by = y + 80 + i / 3 * 29;
+                Draw.round(c, bx, by, 116, 24, 8, i == current ? accent : inside(mouseX, mouseY, bx, by, 116, 24) ? 0x33FFFFFF : 0x1CFFFFFF);
+                Draw.text(c, ANIMATIONS[i], bx + 58 - Draw.width(ANIMATIONS[i]) / 2, by + 8, i == current ? 0xFF100C24 : Draw.WHITE);
             }
             float round = Config.num("round", 0.5f);
-            Draw.text(c, "Скругление углов", x + 54, y + 140, Draw.MUTED);
-            Draw.round(c, x + 190, y + 143, 220, 4, 2, 0xFF3B3853);
-            Draw.round(c, x + 190 + 220 * round - 4, y + 141, 8, 8, 4, accent);
-            Draw.text(c, "Подпись на экране", x + 54, y + 170, Draw.MUTED);
-            String[] corners = {"слева сверху", "справа сверху", "справа снизу", "слева снизу"};
-            button(c, x + 54, y + 192, 240, "Кнопка сетки: " + corners[(int) Config.num("gridCorner", 0) % 4], false);
+            card(c, x + 54, y + 176, W - 64, 30, "Общее скругление");
+            Draw.round(c, x + 190, y + 189, 224, 4, 2, 0xFF3B3853);
+            Draw.round(c, x + 190, y + 189, 224 * round, 4, 2, (accent & 0xFFFFFF) | 0x88000000);
+            Draw.round(c, x + 190 + 224 * round - 4, y + 187, 8, 8, 4, accent);
+            card(c, x + 54, y + 212, W - 64, 46, "Угол кнопки сетки");
+            String[] corners = {"Слева сверху", "Справа сверху", "Справа снизу", "Слева снизу"};
+            int corner = (int) Config.num("gridCorner", 0) % 4;
+            for (int i = 0; i < 4; i++) chip(c, x + 62 + i * 91, y + 234, corners[i], corner == i, 87);
         }
 
-        search.render(c, mouseX, mouseY, delta);
-        if (friend.visible) friend.render(c, mouseX, mouseY, delta);
-        if (creator.visible) creator.render(c, mouseX, mouseY, delta);
-        if (config.visible) config.render(c, mouseX, mouseY, delta);
+        Draw.text(c, "by: slyxzerx", x + W - 10 - Draw.width("by: slyxzerx"), y + H - 12, Config.accent());
         if (hovered >= 0 || gear) {
             String label = gear ? "Настройки" : TABS[hovered];
             int ty = gear ? y + H - 30 : y + 44 + hovered * 30;
@@ -333,8 +338,73 @@ public class MenuScreen extends Screen {
     }
 
     private static void chip(DrawContext c, int x, int y, String label, boolean selected) {
-        Draw.round(c, x, y, 80, 16, 8, selected ? Config.accent() : 0x1CFFFFFF);
-        Draw.text(c, label, x + 40 - Draw.width(label) / 2, y + 4, selected ? 0xFF100C24 : Draw.WHITE);
+        chip(c, x, y, label, selected, 80);
+    }
+
+    private static void chip(DrawContext c, int x, int y, String label, boolean selected, int w) {
+        Draw.round(c, x, y, w, 16, 8, selected ? Config.accent() : 0x1CFFFFFF);
+        Draw.text(c, label, x + w / 2 - Draw.width(label) / 2, y + 4, selected ? 0xFF100C24 : Draw.WHITE);
+    }
+
+    private static void card(DrawContext c, int x, int y, int w, int h, String title) {
+        Draw.round(c, x, y, w, h, 10, 0x10FFFFFF);
+        Draw.text(c, title, x + 8, y + (h == 30 ? 11 : 6), Draw.MUTED);
+    }
+
+    /** Text box in the client style; the vanilla widget only handles the typing. */
+    private static void field(DrawContext c, TextFieldWidget input, String placeholder) {
+        int x = input.getX(), y = input.getY(), w = input.getWidth();
+        boolean focused = input.isFocused();
+        Draw.round(c, x, y, w, 18, 9, focused ? (Config.accent() & 0xFFFFFF) | 0x55000000 : 0x1CFFFFFF);
+        Draw.round(c, x + 1, y + 1, w - 2, 16, 8, 0xF2141226);
+        String text = input.getText();
+        String before = text.substring(0, Math.min(input.getCursor(), text.length()));
+        while (Draw.width(before) > w - 20) before = before.substring(1);
+        String shown = text.isEmpty() ? placeholder : before + text.substring(Math.min(input.getCursor(), text.length()));
+        while (shown.length() > 1 && Draw.width(shown) > w - 18) shown = shown.substring(0, shown.length() - 1);
+        Draw.text(c, shown, x + 9, y + 5, text.isEmpty() ? Draw.MUTED : Draw.WHITE);
+        if (focused && System.currentTimeMillis() / 500 % 2 == 0) {
+            Draw.round(c, x + 9 + Draw.width(before), y + 4, 1, 10, 0, Config.accent());
+        }
+    }
+
+    private void list(DrawContext c, int mouseX, int mouseY) {
+        int x = left();
+        int y = top();
+        int accent = Config.accent();
+        List<Cell> cells = layout();
+        scrollTarget = Math.min(scrollTarget, maxScroll(cells));
+        c.enableScissor(x + 50, y + LIST_TOP, x + W - 8, y + LIST_BOTTOM);
+        for (Cell cell : cells) {
+            if (cell.y() > y + LIST_BOTTOM || cell.y() + cell.height() < y + LIST_TOP) continue;
+            Features.Feature f = cell.feature();
+            int cx = cell.x(), cy = cell.y();
+            boolean on = f.on();
+            boolean hover = inside(mouseX, mouseY, cx, cy, CELL, HEAD);
+            Draw.round(c, cx, cy, CELL, cell.height(), 8, hover ? 0x26FFFFFF : 0x14FFFFFF);
+            if (on) Draw.round(c, cx + 3, cy + 8, 2.5f, 13, 1, accent);
+            boolean styled = f.styles().length > 0;
+            Draw.text(c, Draw.fit(f.name(), CELL - 66), cx + 11, cy + (styled ? 5 : 10), on ? Draw.WHITE : Draw.MUTED);
+            if (styled) Draw.text(c, f.styles()[Features.style(f.key()) % f.styles().length], cx + 11, cy + 17, accent);
+            boolean gear = inside(mouseX, mouseY, cx + CELL - 56, cy + 6, 17, 17);
+            if (gear || f == expanded) Draw.round(c, cx + CELL - 56, cy + 6, 17, 17, 6, (accent & 0xFFFFFF) | 0x44000000);
+            Images.icon(c, "settings", cx + CELL - 53, cy + 9, 11, gear || f == expanded ? -1 : Draw.MUTED);
+            Draw.round(c, cx + CELL - 34, cy + 9, 26, 11, 5.5f, on ? accent : 0xFF3B3853);
+            Draw.round(c, cx + CELL - 32 + (on ? 15 : 0), cy + 11, 7, 7, 3.5f, 0xFFFFFFFF);
+            if (cell.height() > HEAD) {
+                c.enableScissor(cx, cy + HEAD, cx + CELL, cy + cell.height());
+                Draw.round(c, cx + 8, cy + HEAD - 1, CELL - 16, 1, 0, 0x22FFFFFF);
+                box(f).render(c, cx, cy + HEAD, CELL);
+                c.disableScissor();
+            }
+        }
+        c.disableScissor();
+        float max = maxScroll(cells);
+        if (max > 0) {
+            float space = LIST_BOTTOM - LIST_TOP;
+            float part = space * space / (space + max);
+            Draw.round(c, x + W - 5, y + LIST_TOP + (space - part) * Math.min(1, scroll / max), 2, part, 1, accent);
+        }
     }
 
     private static void button(DrawContext c, int x, int y, int w, String label, boolean strong) {
@@ -349,7 +419,7 @@ public class MenuScreen extends Screen {
     }
 
     private void roundness(double mouseX) {
-        Config.set("round", (float) Math.max(0, Math.min(1, (mouseX - left() - 190) / 220)));
+        Config.set("round", (float) Math.max(0, Math.min(1, (mouseX - left() - 190) / 224)));
     }
 
     private boolean sliding;
@@ -357,13 +427,15 @@ public class MenuScreen extends Screen {
     private void open(int next) {
         tab = next;
         scroll = 0;
+        scrollTarget = 0;
+        expanded = null;
+        progress.clear();
         search.setText("");
         show();
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (Popup.click(mouseX, mouseY, button)) return true;
         int x = left();
         int y = top();
         if (inside(mouseX, mouseY, x + W - 140, y + 6, 134, 30)) {
@@ -383,24 +455,31 @@ public class MenuScreen extends Screen {
         if (listing()) {
             if (chips() && inside(mouseX, mouseY, x + 54, y + 41, 166, 16)) {
                 animations = mouseX >= x + 137;
-                scroll = 0;
+                scroll = scrollTarget = 0;
+                expanded = null;
                 return true;
             }
-            List<Features.Feature> rows = rows();
-            for (int i = 0; i < lines() * 2 && scroll * 2 + i < rows.size(); i++) {
-                if (!inside(mouseX, mouseY, cellX(i), cellY(i), CELL, 29)) continue;
-                Features.Feature f = rows.get(scroll * 2 + i);
-                if (button == 1) Popup.open(f, mouseX, mouseY, width, height);
-                else f.toggle();
-                return true;
+            if (mouseY >= y + LIST_TOP && mouseY < y + LIST_BOTTOM) {
+                for (Cell cell : layout()) {
+                    if (!inside(mouseX, mouseY, cell.x(), cell.y(), CELL, cell.height())) continue;
+                    Features.Feature f = cell.feature();
+                    if (mouseY >= cell.y() + HEAD) {
+                        box(f).click(mouseX, mouseY, button);
+                    } else if (button == 1 || inside(mouseX, mouseY, cell.x() + CELL - 56, cell.y() + 6, 17, 17)) {
+                        expanded = expanded == f ? null : f;
+                    } else if (button == 0) {
+                        f.toggle();
+                    }
+                    return true;
+                }
             }
         } else if (tab == FRIENDS) {
-            if (inside(mouseX, mouseY, x + 336, y + 45, 74, 18)) {
+            if (inside(mouseX, mouseY, x + 336, y + 66, 94, 18)) {
                 addFriend();
                 return true;
             }
             for (int i = 0; i < Math.min(7, Config.friends.size()); i++) {
-                int fy = y + 72 + i * 22;
+                int fy = y + 90 + i * 22;
                 if (inside(mouseX, mouseY, x + W - 90, fy, 60, 19)) {
                     client.setScreen(new ChatScreen("/msg " + Config.friends.get(i) + " "));
                     return true;
@@ -412,7 +491,7 @@ public class MenuScreen extends Screen {
                 }
             }
         } else if (tab == CONFIGS) {
-            if (inside(mouseX, mouseY, x + 336, y + 45, 74, 18)) {
+            if (inside(mouseX, mouseY, x + 336, y + 66, 94, 18)) {
                 String wanted = config.getText().trim();
                 if (wanted.matches("[\\p{L}\\p{N}_ -]{1,24}")) {
                     Config.saveProfile(wanted);
@@ -422,10 +501,9 @@ public class MenuScreen extends Screen {
             }
             List<String> names = Config.profileNames();
             for (int i = 0; i < Math.min(7, names.size()); i++) {
-                int fy = y + 72 + i * 22;
+                int fy = y + 90 + i * 22;
                 if (inside(mouseX, mouseY, x + W - 90, fy, 60, 19)) {
                     Config.loadProfile(names.get(i));
-                    creator.setText(Config.text("creator", "Creator: slyxzerx"));
                     return true;
                 }
                 if (inside(mouseX, mouseY, x + W - 28, fy, 16, 19)) {
@@ -434,28 +512,30 @@ public class MenuScreen extends Screen {
                 }
             }
         } else if (tab == PROFILE) {
-            if (inside(mouseX, mouseY, x + 54, y + 186, 140, 18) || inside(mouseX, mouseY, x + 66, y + 53, 64, 64)) {
+            if (inside(mouseX, mouseY, x + 54, y + 206, 140, 18) || inside(mouseX, mouseY, x + 66, y + 73, 64, 64)) {
                 chooseAvatar();
                 return true;
             }
         } else {
             for (int i = 0; i < ANIMATIONS.length; i++) {
-                if (inside(mouseX, mouseY, x + 54 + i % 3 * 127, y + 42 + i / 3 * 29, 121, 24)) {
+                if (inside(mouseX, mouseY, x + 62 + i % 3 * 122, y + 80 + i / 3 * 29, 116, 24)) {
                     Config.set("menuAnim", i);
                     Config.save();
                     opened = Util.getMeasuringTimeMs();
                     return true;
                 }
             }
-            if (inside(mouseX, mouseY, x + 186, y + 137, 228, 16)) {
+            if (inside(mouseX, mouseY, x + 186, y + 183, 232, 16)) {
                 sliding = true;
                 roundness(mouseX);
                 return true;
             }
-            if (inside(mouseX, mouseY, x + 54, y + 192, 240, 18)) {
-                Config.set("gridCorner", ((int) Config.num("gridCorner", 0) + 1) % 4);
-                Config.save();
-                return true;
+            for (int i = 0; i < 4; i++) {
+                if (inside(mouseX, mouseY, x + 62 + i * 91, y + 234, 87, 16)) {
+                    Config.set("gridCorner", i);
+                    Config.save();
+                    return true;
+                }
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -463,7 +543,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-        if (listing()) scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.signum(vertical)));
+        if (listing()) scrollTarget = (float) Math.max(0, Math.min(maxScroll(layout()), scrollTarget - vertical * 33));
         return true;
     }
 
@@ -497,7 +577,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        Popup.drag(mouseX);
+        if (expanded != null) box(expanded).drag(mouseX);
         if (sliding) roundness(mouseX);
         return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
     }
@@ -508,13 +588,13 @@ public class MenuScreen extends Screen {
             sliding = false;
             Config.save();
         }
-        if (Popup.release()) return true;
+        if (expanded != null && box(expanded).release()) return true;
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (Popup.key(keyCode)) return true;
+        if (expanded != null && box(expanded).key(keyCode)) return true;
         if (keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT) {
             close();
             return true;
@@ -528,7 +608,6 @@ public class MenuScreen extends Screen {
 
     @Override
     public void removed() {
-        Popup.close();
         Config.save();
     }
 

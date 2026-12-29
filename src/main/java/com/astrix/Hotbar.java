@@ -31,6 +31,7 @@ public final class Hotbar {
         selector = !Config.flag("hotbarStatic") ? selector + (selected - selector) * step : selected;
 
         Draw.begin(c, x, y, k);
+        Draw.rounding(Config.num("round" + id, Config.num("round", 0.5f)));
         Draw.blur(c, 0, 0, w, h, 7, Config.blur[id]);
         Draw.round(c, 0, 0, w, h, 7, Config.background(Config.opacity[id]));
         Draw.round(c, 2 + selector * 20, 1, 20, 20, 6, (Config.accent() & 0xFFFFFF) | 0x66000000);

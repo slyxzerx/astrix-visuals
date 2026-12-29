@@ -67,7 +67,7 @@ public final class Images {
                 art = null;
             }
         }
-        int corner = Math.round(Config.num("round", 0.5f) * 10);
+        int corner = Math.round(Draw.rounding() * 10);
         draw(c, "art" + artVersion + "r" + corner, art == null ? new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB) : art,
                 false, x, y, size, scale, -1);
     }

@@ -2,9 +2,11 @@ package com.astrix;
 
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Identifier;
@@ -34,7 +36,7 @@ public final class WorldFx {
     private static Matrix4f m;
     private static Vec3d camera;
     private static VertexConsumer quads;
-    private static WorldRenderContext context;
+    private static VertexConsumerProvider.Immediate buffers;
     private static Vector3f right, up;
 
     private record Print(Vec3d pos, double angle, long time) {}
@@ -69,7 +71,7 @@ public final class WorldFx {
         int a = (int) (170 + Features.value("snowGround", 0) * 80);
         for (BlockPos p : floor) {
             double y = p.getY() + 1.012;
-            int shade = 236 + Math.floorMod(p.getX() * 31 + p.getZ() * 17, 14);
+            int shade = 244;
             int color = a << 24 | (shade - 8) << 16 | (shade - 3) << 8 | 255;
             quad(new Vec3d(p.getX(), y, p.getZ()), color, new Vec3d(p.getX(), y, p.getZ() + 1), color,
                     new Vec3d(p.getX() + 1, y, p.getZ() + 1), color, new Vec3d(p.getX() + 1, y, p.getZ()), color);
@@ -87,8 +89,8 @@ public final class WorldFx {
                 Vec3d middle = c.add(forward.multiply(part == 0 ? 0.07 : -0.09));
                 double length = part == 0 ? 0.1 : 0.065;
                 double width = part == 0 ? 0.075 : 0.065;
-                for (int i = 0; i < 12; i++) {
-                    double a = Math.PI * 2 * i / 12, b = Math.PI * 2 * (i + 1) / 12;
+                for (int i = 0; i < 32; i++) {
+                    double a = Math.PI * 2 * i / 32, b = Math.PI * 2 * (i + 1) / 32;
                     Vec3d side = new Vec3d(-forward.z, 0, forward.x);
                     Vec3d pa = middle.add(forward.multiply(Math.cos(a) * length)).add(side.multiply(Math.sin(a) * width));
                     Vec3d pb = middle.add(forward.multiply(Math.cos(b) * length)).add(side.multiply(Math.sin(b) * width));
@@ -109,8 +111,8 @@ public final class WorldFx {
             float[] s = SEEDS[hash];
             Vec3d c = new Vec3d(p.getX() + 0.5 + (s[0] - 0.5) * 0.3, p.getY() + 1.02, p.getZ() + 0.5 + (s[1] - 0.5) * 0.3);
             double radius = 0.3 + s[2] * 0.4;
-            for (int i = 0; i < 20; i++) {
-                double a = Math.PI * 2 * i / 20, b = Math.PI * 2 * (i + 1) / 20;
+            for (int i = 0; i < 48; i++) {
+                double a = Math.PI * 2 * i / 48, b = Math.PI * 2 * (i + 1) / 48;
                 double ra = radius * (1 + 0.18 * Math.sin(a * 3 + hash)), rb = radius * (1 + 0.18 * Math.sin(b * 3 + hash));
                 quad(c, alpha(0.2f + shine * 0.3f, 0x2B3A5C), around(c, a, ra), alpha(0.05f, 0x2B3A5C),
                         around(c, b, rb), alpha(0.05f, 0x2B3A5C), c, alpha(0.2f + shine * 0.3f, 0x2B3A5C));
@@ -124,7 +126,7 @@ public final class WorldFx {
     public static void register() {
         Random random = new Random(11);
         for (float[] s : SEEDS) for (int i = 0; i < 4; i++) s[i] = random.nextFloat();
-        WorldRenderEvents.AFTER_ENTITIES.register(WorldFx::render);
+        WorldRenderEvents.AFTER_TRANSLUCENT.register(WorldFx::render);
     }
 
     public static void tick(MinecraftClient client) {
@@ -157,9 +159,9 @@ public final class WorldFx {
 
     private static void render(WorldRenderContext ctx) {
         mc = MinecraftClient.getInstance();
-        if (ctx.consumers() == null || ctx.matrixStack() == null || mc.player == null || mc.world == null) return;
-        context = ctx;
-        m = ctx.matrixStack().peek().getPositionMatrix();
+        if (mc.player == null || mc.world == null) return;
+        buffers = mc.getBufferBuilders().getEntityVertexConsumers();
+        m = ctx.matrixStack() == null ? new Matrix4f() : ctx.matrixStack().peek().getPositionMatrix();
         camera = ctx.camera().getPos();
         right = new Vector3f(1, 0, 0).rotate(ctx.camera().getRotation());
         up = new Vector3f(0, 1, 0).rotate(ctx.camera().getRotation());
@@ -169,9 +171,15 @@ public final class WorldFx {
         Vec3d me = mc.player.getLerpedPos(delta);
         boolean third = !mc.options.getPerspective().isFirstPerson() && !mc.player.isInvisible();
 
+        // Water is already on screen here; without depth writes glows never cut holes into anything
+        buffers.draw();
+        RenderSystem.depthMask(false);
         if (Config.flag("blockOverlay")) block(rgb, time);
         if (Config.flag("hitbox")) hitboxes(rgb, delta);
-        if (Config.flag("targetEsp")) targetEsp(rgb, delta, time);
+        if (Config.flag("targetEsp")) {
+            targetEsp(rgb, delta, time);
+            fade = 1f;
+        }
         if (Config.flag("chinaHat") && third) hat(me, rgb, time);
         if (Config.flag("nimb") && third) nimb(me, rgb, time);
         if (Config.flag("jumpCircle")) jumpCircles(rgb);
@@ -182,12 +190,14 @@ public final class WorldFx {
         if (Config.flag("snowGround")) snow();
         if (Config.flag("footprints")) footprints();
         if (Config.flag("weather")) weather(rgb, time);
+        buffers.draw();
+        RenderSystem.depthMask(true);
     }
 
     // ---- primitives (world coordinates) ----
 
     private static void quad(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
-        quads = context.consumers().getBuffer(RenderLayer.getDebugQuads());
+        quads = buffers.getBuffer(RenderLayer.getDebugQuads());
         vertex(a, ca);
         vertex(b, cb);
         vertex(c, cc);
@@ -195,6 +205,7 @@ public final class WorldFx {
     }
 
     private static void vertex(Vec3d p, int color) {
+        if (fade < 1f) color = (int) ((color >>> 24) * fade) << 24 | (color & 0xFFFFFF);
         quads.vertex(m, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z)).color(color);
     }
 
@@ -209,25 +220,44 @@ public final class WorldFx {
     }
 
     private static void ring(Vec3d center, double radius, double width, int color) {
-        for (int i = 0; i < 64; i++) {
-            double a = Math.PI * 2 * i / 64, b = Math.PI * 2 * (i + 1) / 64;
+        for (int i = 0; i < 128; i++) {
+            double a = Math.PI * 2 * i / 128, b = Math.PI * 2 * (i + 1) / 128;
             quad(around(center, a, radius), color, around(center, b, radius), color,
                     around(center, b, radius - width), color, around(center, a, radius - width), color);
         }
     }
 
-    /** Soft glow or star facing the camera. */
+    /** Glow or star facing the camera. Built from smooth geometry, so it stays sharp at any resolution. */
     private static void sprite(String name, Vec3d pos, float size, int color) {
-        VertexConsumer out = context.consumers().getBuffer(
-                RenderLayer.getGuiTextured(Identifier.of("astrix", "textures/sky/" + name + ".png")));
-        Vector3f c = new Vector3f((float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z));
-        float[][] corners = {{-1, 1, 0, 0}, {-1, -1, 0, 1}, {1, -1, 1, 1}, {1, 1, 1, 0}};
-        for (int pass = 0; pass < 2; pass++) {
-            for (int i = 0; i < 4; i++) {
-                float[] k = corners[pass == 0 ? i : 3 - i];
-                out.vertex(m, c.x + (right.x * k[0] + up.x * k[1]) * size, c.y + (right.y * k[0] + up.y * k[1]) * size,
-                        c.z + (right.z * k[0] + up.z * k[1]) * size).texture(k[2], k[3]).color(color);
-            }
+        int rgb = color & 0xFFFFFF;
+        float a = (color >>> 24) / 255f;
+        if (name.equals("glow")) {
+            disc(pos, size * 0.35, alpha(a * 0.9f, rgb), alpha(a * 0.35f, rgb));
+            halo(pos, size * 0.35, size, alpha(a * 0.35f, rgb), rgb);
+            return;
+        }
+        disc(pos, size * 0.22, alpha(a, 0xFFFFFF), alpha(a * 0.8f, rgb));
+        halo(pos, size * 0.22, size * 0.6, alpha(a * 0.35f, rgb), rgb);
+        for (int i = 0; i < 4; i++) {
+            double angle = i * Math.PI / 2;
+            Vec3d tip = facing(pos, angle, size);
+            glow(pos, alpha(a, rgb), facing(pos, angle + Math.PI / 2, size * 0.11), rgb, tip, rgb, facing(pos, angle - Math.PI / 2, size * 0.11), rgb);
+        }
+    }
+
+    private static void disc(Vec3d c, double r, int inner, int outer) {
+        int n = r < 0.06 ? 8 : 24; // small particles need fewer sides
+        for (int i = 0; i < n; i++) {
+            double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
+            glow(c, inner, facing(c, a, r), outer, facing(c, b, r), outer, c, inner);
+        }
+    }
+
+    private static void halo(Vec3d c, double from, double to, int inner, int outer) {
+        int n = to < 0.06 ? 8 : 24; // small particles need fewer sides
+        for (int i = 0; i < n; i++) {
+            double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
+            glow(facing(c, a, from), inner, facing(c, a, to), outer, facing(c, b, to), outer, facing(c, b, from), inner);
         }
     }
 
@@ -291,11 +321,12 @@ public final class WorldFx {
     }
 
     private static Entity held;
-    private static long heldTime;
+    private static long heldTime, frameTime;
+    private static float shown, fade = 1f;
 
     /** Additive quad, visible from both sides: this is what makes the glow. */
     private static void glow(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
-        quads = context.consumers().getBuffer(RenderLayer.getLightning());
+        quads = buffers.getBuffer(RenderLayer.getLightning());
         vertex(a, ca);
         vertex(b, cb);
         vertex(c, cc);
@@ -308,33 +339,60 @@ public final class WorldFx {
 
     /** Bright core with a soft halo on both sides. */
     private static void beam(Vec3d a, Vec3d b, float width, int rgb, float strength) {
-        Vec3d side = b.subtract(a).crossProduct(camera.subtract(a)).normalize().multiply(width * 2.5);
-        int core = alpha(strength, rgb);
-        glow(a, core, b, core, b.add(side), rgb, a.add(side), rgb);
-        glow(a, core, b, core, b.subtract(side), rgb, a.subtract(side), rgb);
-        line(a, b, width * 0.5f, alpha(strength, 0xFFFFFF));
+        beam(a, b, width, width, rgb, strength, strength);
+    }
+
+    private static void beam(Vec3d a, Vec3d b, float widthA, float widthB, int rgb, float strengthA, float strengthB) {
+        Vec3d direction = b.subtract(a);
+        Vec3d sa = direction.crossProduct(camera.subtract(a)).normalize();
+        Vec3d sb = direction.crossProduct(camera.subtract(b)).normalize();
+        int ca = alpha(strengthA * 0.8f, rgb), cb = alpha(strengthB * 0.8f, rgb);
+        for (int side = -1; side <= 1; side += 2) {
+            glow(a, ca, b, cb, b.add(sb.multiply(widthB * 2.5 * side)), rgb, a.add(sa.multiply(widthA * 2.5 * side)), rgb);
+            glow(a, alpha(strengthA, 0xFFFFFF), b, alpha(strengthB, 0xFFFFFF),
+                    b.add(sb.multiply(widthB * 0.4 * side)), rgb, a.add(sa.multiply(widthA * 0.4 * side)), rgb);
+        }
     }
 
     private static void circle(Vec3d c, double r, float width, int rgb, float strength, int parts) {
-        for (int i = 0; i < parts; i++) {
-            beam(around(c, Math.PI * 2 * i / parts, r), around(c, Math.PI * 2 * (i + 1) / parts, r), width, rgb, strength);
+        int n = Math.max(parts, 96);
+        for (int i = 0; i < n; i++) {
+            beam(around(c, Math.PI * 2 * i / n, r), around(c, Math.PI * 2 * (i + 1) / n, r), width, rgb, strength);
         }
     }
 
+    /** Living, visible entities only; armor stands are skipped. */
+    private static boolean valid(Entity e) {
+        return e instanceof LivingEntity && !(e instanceof net.minecraft.entity.decoration.ArmorStandEntity)
+                && e != mc.player && e.isAlive() && !e.isInvisible() && e.getWorld() == mc.world && mc.player.canSee(e);
+    }
+
     private static void targetEsp(int rgb, float delta, double seconds) {
+        long millis = System.currentTimeMillis();
         Entity now = mc.targetedEntity;
-        if (now == null && System.currentTimeMillis() - Combat.hitTime < 4000) now = Combat.target;
-        if (now != null) {
-            held = now;
-            heldTime = System.currentTimeMillis();
+        if (now == null || !valid(now)) now = millis - Combat.hitTime < 6000 ? Combat.target : null;
+        if (now != null && valid(now)) {
+            if (now != held) {
+                held = now;
+                shown = 0;
+            }
+            heldTime = millis;
         }
-        // Stay on the last target for a moment so the effect does not flicker
-        if (System.currentTimeMillis() - heldTime > 1500) return;
+        float passed = Math.min(100, millis - frameTime) / 220f;
+        frameTime = millis;
         Entity t = held;
-        if (!(t instanceof LivingEntity) || !t.isAlive() || t.isInvisible() || t.getWorld() != mc.world || !mc.player.canSee(t)) return;
+        if (t == null || t.isInvisible() || t.getWorld() != mc.world) {
+            shown = 0;
+            return;
+        }
+        // Fades in on a new target and out when it is lost, instead of blinking
+        boolean keep = millis - heldTime < 900 && valid(t);
+        shown = Math.max(0, Math.min(1, shown + (keep ? passed : -passed)));
+        if (shown <= 0) return;
+        fade = shown * shown * (3 - 2 * shown);
         Vec3d at = t.getLerpedPos(delta);
         float h = t.getHeight();
-        double r = t.getWidth() * (0.6 + Features.value("targetEsp", 0) * 0.8);
+        double r = t.getWidth() * (0.6 + Features.value("targetEsp", 0) * 0.8) * (1.35 - 0.35 * fade);
         double time = seconds * (0.3 + Features.value("targetEsp", 1) * 1.4);
         Vec3d middle = at.add(0, h * 0.5, 0);
 
@@ -343,8 +401,8 @@ public final class WorldFx {
                 double y = h * (0.5 + 0.5 * Math.sin(time * 2.4));
                 double tail = -Math.cos(time * 2.4) * h * 0.35;
                 Vec3d c = at.add(0, y, 0);
-                for (int i = 0; i < 64; i++) {
-                    double a = Math.PI * 2 * i / 64, b = Math.PI * 2 * (i + 1) / 64;
+                for (int i = 0; i < 128; i++) {
+                    double a = Math.PI * 2 * i / 128, b = Math.PI * 2 * (i + 1) / 128;
                     glow(around(c, a, r), alpha(0.55f, rgb), around(c, b, r), alpha(0.55f, rgb),
                             around(c.add(0, tail, 0), b, r), rgb, around(c.add(0, tail, 0), a, r), rgb);
                 }
@@ -352,13 +410,18 @@ public final class WorldFx {
             }
             case 1 -> {
                 for (int ghost = 0; ghost < 3; ghost++) {
-                    for (int i = 0; i < 44; i++) {
-                        double a = time * 3 - i * 0.05 + ghost * Math.PI * 2 / 3;
+                    Vec3d previous = null;
+                    for (int i = 0; i <= 70; i++) {
+                        double a = time * 3 - i * 0.032 + ghost * Math.PI * 2 / 3;
                         double y = h * 0.5 + Math.sin(a * 0.7 + ghost * 2) * h * 0.38;
-                        float fade = 1 - i / 44f;
+                        float life = 1 - i / 70f;
                         Vec3d p = around(at.add(0, y, 0), a, r);
-                        sprite("glow", p, 0.05f + 0.15f * fade, alpha(fade * 0.75f, rgb));
-                        if (i == 0) sprite("star", p, 0.2f, 0xFFFFFFFF);
+                        if (previous != null) beam(previous, p, 0.06f * (life + 1 / 70f), 0.06f * life, rgb, life + 1 / 70f, life);
+                        else {
+                            sprite("glow", p, 0.26f, alpha(0.9f, rgb));
+                            sprite("star", p, 0.2f, alpha(1f, rgb));
+                        }
+                        previous = p;
                     }
                 }
             }
@@ -367,6 +430,11 @@ public final class WorldFx {
                     double a = time * 1.2 + i * Math.PI / 6;
                     Vec3d c = around(at.add(0, h * (0.1 + 0.8 * (i % 4) / 3.0) + Math.sin(time * 2 + i) * 0.08, 0), a, r * 1.2);
                     crystal(c, 0.065f, 0.19f, rgb);
+                    Vec3d top = c.add(0, 0.19, 0), bottom = c.add(0, -0.19, 0);
+                    for (Vec3d corner : new Vec3d[]{c.add(0.065, 0, 0), c.add(0, 0, 0.065), c.add(-0.065, 0, 0), c.add(0, 0, -0.065)}) {
+                        beam(top, corner, 0.004f, rgb, 0.7f);
+                        beam(corner, bottom, 0.004f, rgb, 0.5f);
+                    }
                     sprite("glow", c, 0.34f, alpha(0.4f, rgb));
                 }
             }
@@ -484,13 +552,13 @@ public final class WorldFx {
         Vec3d base = me.add(0, mc.player.getHeight() + 0.05, 0);
         Vec3d tip = base.add(0, h, 0);
         int style = Features.style("chinaHat");
-        for (int i = 0; i < 48; i++) {
-            double a = Math.PI * 2 * i / 48, b = Math.PI * 2 * (i + 1) / 48;
-            int color = style == 1 ? java.awt.Color.HSBtoRGB((float) (i / 48.0 + time * 0.2), 0.6f, 1f) & 0xFFFFFF : rgb;
+        for (int i = 0; i < 96; i++) {
+            double a = Math.PI * 2 * i / 96, b = Math.PI * 2 * (i + 1) / 96;
+            int color = style == 1 ? java.awt.Color.HSBtoRGB((float) (i / 96.0 + time * 0.2), 0.6f, 1f) & 0xFFFFFF : rgb;
             if (style != 2) {
                 quad(tip, alpha(0.75f, color), around(base, a, r), alpha(0.4f, color),
                         around(base, b, r), alpha(0.4f, color), tip, alpha(0.75f, color));
-            } else if (i % 4 == 0) {
+            } else if (i % 8 == 0) {
                 line(tip, around(base, a, r), 0.012f, alpha(0.9f, color));
             }
             line(around(base, a, r), around(base, b, r), 0.015f, alpha(1f, color));
@@ -520,8 +588,8 @@ public final class WorldFx {
             float fade = (float) (1 - t);
             Vec3d c = j.pos.add(0, 0.03, 0);
             // Soft additive wave under every style
-            for (int i = 0; i < 48; i++) {
-                double a = Math.PI * 2 * i / 48, b = Math.PI * 2 * (i + 1) / 48;
+            for (int i = 0; i < 96; i++) {
+                double a = Math.PI * 2 * i / 96, b = Math.PI * 2 * (i + 1) / 96;
                 glow(around(c, a, r), alpha(fade * 0.5f, rgb), around(c, b, r), alpha(fade * 0.5f, rgb),
                         around(c, b, r * 0.5), rgb, around(c, a, r * 0.5), rgb);
             }
@@ -552,7 +620,7 @@ public final class WorldFx {
 
     /** Texture lying flat on the ground, turned by the given angle. */
     private static void ground(String texture, Vec3d c, double half, double angle, int color) {
-        VertexConsumer out = context.consumers().getBuffer(RenderLayer.getGuiTextured(Identifier.of("astrix", texture)));
+        VertexConsumer out = buffers.getBuffer(RenderLayer.getGuiTextured(Identifier.of("astrix", texture)));
         float[][] uv = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < 4; i++) {
