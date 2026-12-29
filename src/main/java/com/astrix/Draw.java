@@ -1,11 +1,7 @@
 package com.astrix;
 
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 
 public final class Draw {
     public static final int WHITE = 0xFFF4F2FF;
@@ -28,10 +24,6 @@ public final class Draw {
         return MinecraftClient.getInstance().getWindow().getScaleFactor();
     }
 
-    private static TextRenderer renderer() {
-        return MinecraftClient.getInstance().textRenderer;
-    }
-
     public static void begin(DrawContext c, int x, int y, float scale) {
         originX = x;
         originY = y;
@@ -47,20 +39,39 @@ public final class Draw {
         originY = 0;
         k = 1f;
         panelRounding = -1f;
+        alpha = 1f;
     }
 
-    /** Font rasterised for the current pixel scale, so glyphs map 1:1 to screen pixels. */
-    private static Text styled(String s) {
-        int n = (int) Math.max(1, Math.min(10, Math.round(guiScale() * k)));
-        return Text.literal(s).setStyle(Style.EMPTY.withFont(Identifier.of("astrix", "ui" + n)));
+    /** Fade of the panel being drawn. */
+    public static float alpha = 1f;
+
+    private static int faded(int color) {
+        return alpha >= 1f ? color : ((int) ((color >>> 24) * Math.max(0, alpha)) << 24) | (color & 0xFFFFFF);
     }
 
     public static int width(String s) {
-        return renderer().getWidth(styled(s));
+        return Fonts.width(s, (float) (guiScale() * k));
     }
 
     public static void text(DrawContext c, String s, int x, int y, int color) {
-        c.drawText(renderer(), styled(s), x, y, color, false);
+        float scale = (float) (guiScale() * k);
+        // Dark text sits on accent buttons and gets no glow
+        if (Config.flag("glow") && (color & 0xFFFFFF) != 0x100C24) {
+            int strength = (int) ((60 + Features.value("glow", 0) * 190) * ((color >>> 24) / 255f));
+            Fonts.draw(c, s, x, y, scale, faded(strength << 24 | (Config.accent() & 0xFFFFFF)), true);
+        }
+        Fonts.draw(c, s, x, y, scale, faded(color), false);
+    }
+
+    /** Coloured light around a rounded area. */
+    public static void halo(DrawContext c, float x, float y, float w, float h, float radius) {
+        if (!Config.flag("glow")) return;
+        float corner = radius(w, h, radius);
+        float strength = 0.3f + Features.value("glow", 0) * 0.7f;
+        for (int i = 8; i >= 1; i--) {
+            int a = (int) (strength * 26 * (9 - i) / 8f);
+            raw(c, x - i, y - i, w + i * 2, h + i * 2, corner + i, faded(a << 24 | (Config.accent() & 0xFFFFFF)));
+        }
     }
 
     public static String fit(String s, int max) {
@@ -122,6 +133,7 @@ public final class Draw {
     }
 
     private static void raw(DrawContext c, float x, float y, float w, float h, float radius, int color) {
+        color = faded(color);
         double s = guiScale() * k;
         int px = (int) Math.round(x * s);
         int py = (int) Math.round(y * s);

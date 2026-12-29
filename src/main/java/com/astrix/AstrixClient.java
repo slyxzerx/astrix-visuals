@@ -21,6 +21,7 @@ public class AstrixClient implements ClientModInitializer {
         ChatEditor.register();
         Spotify.start();
         Sky.register();
+        FogBlur.register();
         WorldFx.register();
         Combat.register();
         Anim.register();
@@ -29,6 +30,8 @@ public class AstrixClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             Extras.tick(client);
+            Binds.tick(client);
+            Fonts.trim();
             Combat.tick(client);
             WorldFx.tick(client);
             while (menu.wasPressed()) client.setScreen(new MenuScreen());
@@ -38,6 +41,8 @@ public class AstrixClient implements ClientModInitializer {
             }
         });
         HudRenderCallback.EVENT.register((context, tickCounter) -> Hud.render(context));
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.START.register(
+                context -> Extras.enchant(net.minecraft.client.MinecraftClient.getInstance()));
     }
 
     private static KeyBinding bind(String name, int key) {

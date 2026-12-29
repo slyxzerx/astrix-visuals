@@ -12,7 +12,6 @@ import net.minecraft.util.Identifier;
 
 /** Things applied every tick: options, time, weather, night vision, sprint and textures. */
 public final class Extras {
-    private static String glint = "";
     private static int hitColor;
 
     public static void tick(MinecraftClient client) {
@@ -31,7 +30,6 @@ public final class Extras {
             // Own weather particles replace the server's rain while switched on
             if (Config.flag("weather")) world.setRainGradient(0f);
         }
-        enchant(client);
         hurtColor(client);
 
         if (client.player == null) return;
@@ -92,35 +90,74 @@ public final class Extras {
         }
     }
 
-    private static void enchant(MinecraftClient client) {
-        String wanted = Config.flag("enchant")
-                ? Features.style("enchant") + ":" + Config.hue + ":" + Features.value("enchant", 0) : "";
-        if (wanted.equals(glint)) return;
-        glint = wanted;
-        for (String name : new String[]{"item", "entity"}) {
-            Identifier id = Identifier.ofVanilla("textures/misc/enchanted_glint_" + name + ".png");
-            if (wanted.isEmpty()) {
-                client.getTextureManager().destroyTexture(id);
-                continue;
+    private static final NativeImageBackedTexture[] glints = new NativeImageBackedTexture[2];
+    private static long glintFrame;
+
+    /** Redraws both glint textures twenty times a second. */
+    static void enchant(MinecraftClient client) {
+        String[] names = {"item", "entity"};
+        if (!Config.flag("enchant")) {
+            if (glints[0] == null) return;
+            for (int i = 0; i < 2; i++) {
+                client.getTextureManager().destroyTexture(Identifier.ofVanilla("textures/misc/enchanted_glint_" + names[i] + ".png"));
+                glints[i] = null;
             }
-            NativeImage image = new NativeImage(512, 512, true);
-            float strength = 0.25f + Features.value("enchant", 0);
-            int style = Features.style("enchant");
-            for (int y = 0; y < 512; y++) {
-                for (int x = 0; x < 512; x++) {
-                    image.setColorArgb(x, y, pixel(style, x * Math.PI * 2 / 512, y * Math.PI * 2 / 512, strength));
-                }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - glintFrame < 50) return;
+        glintFrame = now;
+        int size = 128;
+        int style = Features.style("enchant");
+        float strength = 0.25f + Features.value("enchant", 0);
+        float hue = Config.num("enchantHue", Config.hue);
+        double t = now % 1000000 / 1000.0 * (0.2 + Features.value("enchant", 1) * 2);
+        int[] pixels = new int[size * size];
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                pixels[y * size + x] = pixel(style, x * Math.PI * 2 / size, y * Math.PI * 2 / size, strength, hue, t);
             }
-            NativeImageBackedTexture texture = new NativeImageBackedTexture(image);
-            client.getTextureManager().registerTexture(id, texture);
-            texture.setFilter(true, false);
+        }
+        for (int i = 0; i < 2; i++) {
+            boolean fresh = glints[i] == null;
+            if (fresh) glints[i] = new NativeImageBackedTexture(new NativeImage(size, size, true));
+            NativeImage image = glints[i].getImage();
+            for (int p = 0; p < pixels.length; p++) image.setColorArgb(p % size, p / size, pixels[p]);
+            if (fresh) {
+                client.getTextureManager().registerTexture(Identifier.ofVanilla("textures/misc/enchanted_glint_" + names[i] + ".png"), glints[i]);
+                glints[i].setFilter(true, false);
+            }
+            glints[i].upload();
         }
     }
 
+    private static double frac(double v) {
+        return v - Math.floor(v);
+    }
+
     /** One pixel of the glint; every pattern repeats seamlessly (a and b run over a full turn). */
-    private static int pixel(int style, double a, double b, float strength) {
+    private static int pixel(int style, double a, double b, float strength, float hue, double t) {
+        if (style >= 9) {
+            int cells = style == 12 ? 6 : 4;
+            double u = a / (Math.PI * 2) * cells, w = b / (Math.PI * 2) * cells;
+            double seed = frac(Math.sin(Math.floor(u) * 127.1 + (style == 12 ? 0 : Math.floor(w) * 311.7)) * 43758.5453);
+            double d = Math.hypot(frac(u) - 0.5, frac(w) - 0.5);
+            double v = switch (style) {
+                case 9 -> Math.pow(0.5 + 0.5 * Math.sin(a * 6 + b * 6 - t * 5), 6);
+                case 10 -> d < 0.5 ? Math.pow(Math.max(0, Math.cos(d * 22 - t * 5)), 6) : 0;
+                case 11 -> {
+                    double r = frac(t * 0.5 + seed);
+                    yield Math.max(0, 1 - Math.abs(d - r * 0.45) * 14) * (1 - r);
+                }
+                default -> Math.exp(-Math.pow(frac(u) - 0.5, 2) * 40)
+                        * Math.pow(frac(b / (Math.PI * 2) - t * (0.25 + seed * 0.4) + seed), 5) * 1.5;
+            };
+            float brightness = (float) Math.max(0, Math.min(1, v * strength));
+            return java.awt.Color.HSBtoRGB(hue, 0.6f, brightness) | 0xFF000000;
+        }
+        a += t * 0.9;
+        b += t * 0.55;
         double v;
-        float hue = Config.hue;
         float saturation = 0.55f;
         switch (style) {
             case 0 -> v = Math.pow(Math.abs(Math.sin(a * 2 + b * 3 + Math.sin(a * 3) * 2)), 4);

@@ -31,6 +31,10 @@ public final class WorldFx {
     private static final List<Mark> jumps = new ArrayList<>();
     private static final float[][] SEEDS = new float[1500][4];
     private static boolean wasOnGround;
+    private record Star(Vec3d pos, long time, float seed) {}
+
+    private static final ArrayDeque<Star> stars = new ArrayDeque<>();
+    private static final Random chance = new Random();
 
     private static MinecraftClient mc;
     private static Matrix4f m;
@@ -134,6 +138,7 @@ public final class WorldFx {
         if (player == null) {
             trail.clear();
             jumps.clear();
+            stars.clear();
             return;
         }
         long now = System.currentTimeMillis();
@@ -155,6 +160,20 @@ public final class WorldFx {
         if (player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001) trail.addFirst(new Mark(player.getPos(), now));
         long life = (long) (250 + Features.value("trails", 1) * 2000);
         while (!trail.isEmpty() && now - trail.peekLast().time > life) trail.removeLast();
+
+        int kind = Features.style("trails");
+        if (Config.flag("trails") && kind >= 1 && kind <= 3 && player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001) {
+            double width = 0.15 + Features.value("trails", 0) * 1.2;
+            double height = 0.2 + Features.value("trails", 2) * 1.6;
+            int count = 1 + Math.round(Features.value("trails", 4) * 10);
+            Vec3d from = new Vec3d(player.prevX, player.prevY, player.prevZ);
+            for (int i = 0; i < count; i++) {
+                Vec3d at = from.lerp(player.getPos(), chance.nextDouble()).add((chance.nextDouble() - 0.5) * width,
+                        0.1 + chance.nextDouble() * height, (chance.nextDouble() - 0.5) * width);
+                stars.addFirst(new Star(at, now, chance.nextFloat()));
+            }
+        }
+        while (stars.size() > 900 || !stars.isEmpty() && now - stars.peekLast().time > life * 2) stars.removeLast();
     }
 
     private static void render(WorldRenderContext ctx) {
@@ -180,7 +199,7 @@ public final class WorldFx {
             targetEsp(rgb, delta, time);
             fade = 1f;
         }
-        if (Config.flag("chinaHat") && third) hat(me, rgb, time);
+        if (Config.flag("chinaHat") && third) hat(me, rgb, time, delta);
         if (Config.flag("nimb") && third) nimb(me, rgb, time);
         if (Config.flag("jumpCircle")) jumpCircles(rgb);
         if (Config.flag("trails")) trails(rgb);
@@ -303,9 +322,107 @@ public final class WorldFx {
         Box b = shape.getBoundingBox().offset(pos).expand(0.004);
         int style = Features.style("blockOverlay");
         float a = Features.value("blockOverlay", 0);
+        float edge = 0.004f + Features.value("blockOverlay", 1) * 0.035f;
         if (style == 2) a *= 0.6f + 0.4f * (float) Math.sin(time * 4);
-        if (style != 1) fill(b, alpha(a * 0.55f, rgb));
-        box(b, 0.014f, alpha(0.95f, rgb), false);
+        if (style == 0 || style == 2) fill(b, alpha(a * 0.55f, rgb));
+        else if (style >= 3) faces(b, style, a, rgb, time);
+        box(b, edge, alpha(0.95f, rgb), false);
+        double[] xs = {b.minX, b.maxX}, ys = {b.minY, b.maxY}, zs = {b.minZ, b.maxZ};
+        for (double y : ys) for (double z : zs) beam(new Vec3d(b.minX, y, z), new Vec3d(b.maxX, y, z), edge, rgb, 0.4f);
+        for (double x : xs) for (double z : zs) beam(new Vec3d(x, b.minY, z), new Vec3d(x, b.maxY, z), edge, rgb, 0.4f);
+        for (double x : xs) for (double y : ys) beam(new Vec3d(x, y, b.minZ), new Vec3d(x, y, b.maxZ), edge, rgb, 0.4f);
+    }
+
+    /** One face of a box: a corner and its two sides. */
+    private record Face(Vec3d o, Vec3d u, Vec3d v) {
+        Vec3d at(double x, double y) {
+            return o.add(u.multiply(x)).add(v.multiply(y));
+        }
+    }
+
+    /** Animated patterns on the faces that look at the camera. */
+    private static void faces(Box b, int style, float a, int rgb, double time) {
+        Vec3d x = new Vec3d(b.maxX - b.minX, 0, 0), y = new Vec3d(0, b.maxY - b.minY, 0), z = new Vec3d(0, 0, b.maxZ - b.minZ);
+        Vec3d low = new Vec3d(b.minX, b.minY, b.minZ);
+        List<Face> seen = new ArrayList<>();
+        if (camera.y < b.minY) seen.add(new Face(low, x, z));
+        if (camera.y > b.maxY) seen.add(new Face(low.add(y), x, z));
+        if (camera.z < b.minZ) seen.add(new Face(low, x, y));
+        if (camera.z > b.maxZ) seen.add(new Face(low.add(z), x, y));
+        if (camera.x < b.minX) seen.add(new Face(low, z, y));
+        if (camera.x > b.maxX) seen.add(new Face(low.add(x), z, y));
+        int index = 0;
+        for (Face f : seen) {
+            index += 17;
+            int back = style == 4 ? 0x0B0624 : rgb;
+            quad(f.at(0, 0), alpha(a * (style == 4 ? 1.6f : 0.25f), back), f.at(1, 0), alpha(a * (style == 4 ? 1.6f : 0.25f), back),
+                    f.at(1, 1), alpha(a * (style == 4 ? 1.6f : 0.25f), back), f.at(0, 1), alpha(a * (style == 4 ? 1.6f : 0.25f), back));
+            if (style == 3) web(f, rgb, time);
+            else if (style == 4) cosmos(f, index, rgb, time);
+            else if (style == 5) {
+                for (int row = 0; row < 7; row++) {
+                    Vec3d previous = null;
+                    for (int i = 0; i <= 20; i++) {
+                        double u = i / 20.0;
+                        double v = (row + 0.5) / 7 + Math.sin(u * 7 + time * 3 + row) * 0.04;
+                        Vec3d p = f.at(u, v);
+                        if (previous != null) beam(previous, p, 0.004f, rgb, 0.35f + 0.5f * (float) Math.abs(Math.sin(time * 2 + row)));
+                        previous = p;
+                    }
+                }
+            } else {
+                for (int i = 1; i < 6; i++) {
+                    line(f.at(i / 6.0, 0), f.at(i / 6.0, 1), 0.003f, alpha(0.35f, rgb));
+                    line(f.at(0, i / 6.0), f.at(1, i / 6.0), 0.003f, alpha(0.35f, rgb));
+                }
+                double scan = (time * 0.6) % 1;
+                beam(f.at(0, scan), f.at(1, scan), 0.012f, rgb, 0.9f);
+                glow(f.at(0, scan), alpha(0.45f, rgb), f.at(1, scan), alpha(0.45f, rgb),
+                        f.at(1, Math.max(0, scan - 0.3)), rgb, f.at(0, Math.max(0, scan - 0.3)), rgb);
+            }
+        }
+    }
+
+    private static void web(Face f, int rgb, double time) {
+        for (int ring = 0; ring <= 4; ring++) {
+            Vec3d previous = null;
+            for (int i = 0; i <= 10; i++) {
+                double angle = i * Math.PI * 2 / 10 + 0.15;
+                double edge = 0.5 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle)));
+                double r = ring == 0 ? edge : edge * (ring / 4.6 + 0.02 * Math.sin(time * 2 + i + ring));
+                Vec3d p = f.at(0.5 + Math.cos(angle) * r, 0.5 + Math.sin(angle) * r);
+                if (ring == 0) {
+                    line(f.at(0.5, 0.5), p, 0.006f, alpha(0.85f, rgb));
+                } else if (previous != null) {
+                    float wave = (float) Math.pow(0.5 + 0.5 * Math.sin(ring * 1.6 - time * 4), 4);
+                    line(previous, p, 0.004f, alpha(0.6f, 0xFFFFFF));
+                    if (wave > 0.05f) beam(previous, p, 0.004f, rgb, wave);
+                }
+                previous = p;
+            }
+        }
+    }
+
+    private static void cosmos(Face f, int index, int rgb, double time) {
+        for (int cloud = 0; cloud < 3; cloud++) {
+            float[] s = SEEDS[index * 3 + cloud];
+            double cx = 0.3 + 0.4 * s[0] + 0.1 * Math.sin(time * 0.6 + cloud), cy = 0.3 + 0.4 * s[1] + 0.1 * Math.cos(time * 0.5 + cloud);
+            int color = cloud == 1 ? 0x7A3BFF : cloud == 2 ? 0x2FB8FF : rgb;
+            for (int i = 0; i < 20; i++) {
+                double p = Math.PI * 2 * i / 20, q = Math.PI * 2 * (i + 1) / 20;
+                Vec3d c = f.at(cx, cy);
+                glow(c, alpha(0.3f, color), f.at(cx + Math.cos(p) * 0.3, cy + Math.sin(p) * 0.3), color,
+                        f.at(cx + Math.cos(q) * 0.3, cy + Math.sin(q) * 0.3), color, c, alpha(0.3f, color));
+            }
+        }
+        for (int i = 0; i < 18; i++) {
+            float[] s = SEEDS[100 + index + i];
+            float twinkle = 0.5f + 0.5f * (float) Math.sin(time * 3 + s[2] * 20);
+            sprite("star", f.at(0.05 + s[0] * 0.9, 0.05 + s[1] * 0.9), 0.015f + s[3] * 0.03f, alpha(twinkle, 0xFFFFFF));
+        }
+        double fly = (time * 0.7 + index * 0.13) % 1;
+        beam(f.at(fly * 0.8, 0.9 - fly * 0.6), f.at(fly * 0.8 + 0.15, 0.9 - fly * 0.6 - 0.11), 0.003f, 0xFFFFFF,
+                (float) Math.sin(Math.PI * fly));
     }
 
     private static void hitboxes(int rgb, float delta) {
@@ -546,22 +663,33 @@ public final class WorldFx {
         }
     }
 
-    private static void hat(Vec3d me, int rgb, double time) {
+    /** Turns a point given relative to the neck (x sideways, y up, z forward) together with the head. */
+    private static Vec3d head(Vec3d neck, Vec3d local, double yaw, double pitch) {
+        double y = local.y * Math.cos(pitch) - local.z * Math.sin(pitch);
+        double z = local.y * Math.sin(pitch) + local.z * Math.cos(pitch);
+        return neck.add(local.x * Math.cos(yaw) - z * Math.sin(yaw), y, local.x * Math.sin(yaw) + z * Math.cos(yaw));
+    }
+
+    private static void hat(Vec3d me, int rgb, double time, float delta) {
         double r = 0.35 + Features.value("chinaHat", 0) * 0.6;
         double h = 0.1 + Features.value("chinaHat", 1) * 0.6;
-        Vec3d base = me.add(0, mc.player.getHeight() + 0.05, 0);
-        Vec3d tip = base.add(0, h, 0);
+        Vec3d neck = me.add(0, mc.player.getHeight() - 0.38, 0);
+        double yaw = Math.toRadians(net.minecraft.util.math.MathHelper.lerpAngleDegrees(delta, mc.player.prevHeadYaw, mc.player.headYaw));
+        double pitch = Math.toRadians(mc.player.getPitch(delta));
+        Vec3d tip = head(neck, new Vec3d(0, 0.43 + h, 0), yaw, pitch);
         int style = Features.style("chinaHat");
         for (int i = 0; i < 96; i++) {
             double a = Math.PI * 2 * i / 96, b = Math.PI * 2 * (i + 1) / 96;
+            Vec3d from = head(neck, new Vec3d(Math.cos(a) * r, 0.43, Math.sin(a) * r), yaw, pitch);
+            Vec3d to = head(neck, new Vec3d(Math.cos(b) * r, 0.43, Math.sin(b) * r), yaw, pitch);
             int color = style == 1 ? java.awt.Color.HSBtoRGB((float) (i / 96.0 + time * 0.2), 0.6f, 1f) & 0xFFFFFF : rgb;
             if (style != 2) {
-                quad(tip, alpha(0.75f, color), around(base, a, r), alpha(0.4f, color),
-                        around(base, b, r), alpha(0.4f, color), tip, alpha(0.75f, color));
+                quad(tip, alpha(0.75f, color), from, alpha(0.4f, color),
+                        to, alpha(0.4f, color), tip, alpha(0.75f, color));
             } else if (i % 8 == 0) {
-                line(tip, around(base, a, r), 0.012f, alpha(0.9f, color));
+                line(tip, from, 0.012f, alpha(0.9f, color));
             }
-            line(around(base, a, r), around(base, b, r), 0.015f, alpha(1f, color));
+            line(from, to, 0.015f, alpha(1f, color));
         }
     }
 
@@ -640,11 +768,23 @@ public final class WorldFx {
         float soft = Features.value("trails", 3);
         int style = Features.style("trails");
         long now = System.currentTimeMillis();
+        if (style >= 1 && style <= 3) {
+            float shine = Features.value("trails", 5);
+            for (Star s : stars) {
+                float age = Math.min(1, (now - s.time) / (life * 2f));
+                float fade = Math.min(1, age * 8) * (1 - age);
+                float twinkle = 0.7f + 0.3f * (float) Math.sin(now / 90.0 + s.seed * 30);
+                float size = (float) (0.06 + width * 0.08) * (0.6f + s.seed * 0.8f) * (style == 2 ? 1.6f : 1f);
+                Vec3d at = s.pos.add(0, age * 0.15, 0);
+                if (shine > 0.05f) sprite("glow", at, size * 2.5f * twinkle, alpha(fade * shine * 0.7f, rgb));
+                sprite(style == 3 ? "glow" : "star", at, size * twinkle, alpha(fade, s.seed > 0.75f ? 0xFFFFFF : rgb));
+            }
+            return;
+        }
         Mark previous = null;
         int i = 0;
         for (Mark p : trail) {
             float fade = Math.max(0, 1 - (now - p.time) / (float) life);
-            float[] seed = SEEDS[i % SEEDS.length];
             if (style == 0 || style == 4) {
                 if (previous != null) {
                     float prevFade = Math.max(0, 1 - (now - previous.time) / (float) life);
@@ -657,15 +797,6 @@ public final class WorldFx {
                     }
                     if (soft > 0.05f) line(previous.pos.add(0, height / 2 + 0.05, 0), p.pos.add(0, height / 2 + 0.05, 0),
                             (float) width, alpha(fade * soft * 0.35f, rgb));
-                }
-            } else {
-                Vec3d at = p.pos.add((seed[0] - 0.5) * width, 0.1 + seed[1] * height, (seed[2] - 0.5) * width);
-                float size = (float) (0.04 + width * 0.15);
-                if (style == 1) sprite("star", at, size * 1.8f * fade, alpha(fade, rgb));
-                else if (style == 3) sprite("glow", at, size * fade, alpha(1f, i % 3 == 0 ? 0xFFFFFF : rgb));
-                else if (i % 3 == 0) {
-                    sprite("glow", at, size * 3 * fade, alpha(fade * (0.4f + soft * 0.5f), rgb));
-                    sprite("star", at, size * 1.5f, alpha(fade, 0xFFFFFF));
                 }
             }
             previous = p;

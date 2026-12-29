@@ -45,6 +45,10 @@ public final class Settings {
         return panel == Config.ARMOR ? "armor" : feature.key();
     }
 
+    private boolean ownColor() {
+        return feature != null && feature.key().equals("enchant");
+    }
+
     private boolean zoom() {
         return feature != null && feature.key().equals("zoom");
     }
@@ -55,7 +59,7 @@ public final class Settings {
     }
 
     private float value(int i) {
-        if (i == labels().size() - 1) return Config.hue;
+        if (i == labels().size() - 1) return ownColor() ? Config.num("enchantHue", Config.hue) : Config.hue;
         if (panel < 0) return Features.value(feature.key(), i);
         return switch (i) {
             case 0 -> (Config.size[panel] - 0.6f) / 1.2f;
@@ -68,7 +72,8 @@ public final class Settings {
     }
 
     private void set(int i, float v) {
-        if (i == labels().size() - 1) Config.hue = v;
+        if (i == labels().size() - 1 && ownColor()) Config.set("enchantHue", v);
+        else if (i == labels().size() - 1) Config.hue = v;
         else if (panel < 0) Config.set(feature.key() + "." + i, v);
         else switch (i) {
             case 0 -> Config.size[panel] = 0.6f + v * 1.2f;
@@ -102,7 +107,7 @@ public final class Settings {
             int track = w - 100;
             Draw.round(c, x + 90, row + 3, track, 4, 2, 0xFF3B3853);
             Draw.round(c, x + 90, row + 3, track * value(i), 4, 2, (Config.accent() & 0xFFFFFF) | 0x88000000);
-            Draw.round(c, x + 90 + track * value(i) - 4, row + 1, 8, 8, 4, i == labels.size() - 1 ? Config.accent() : 0xFFFFFFFF);
+            Draw.round(c, x + 90 + track * value(i) - 4, row + 1, 8, 8, 4, i == labels.size() - 1 ? java.awt.Color.HSBtoRGB(value(i), 0.5f, 1f) | 0xFF000000 : 0xFFFFFFFF);
         }
         if (panel == Config.HOTBAR) {
             Draw.text(c, "Анимация", x + 8, row + 1, Draw.MUTED);

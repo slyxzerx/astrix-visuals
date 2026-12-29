@@ -31,13 +31,14 @@ public final class Hud {
         ClientPlayerEntity player = mc.player;
         for (int i = 0; i < Config.COUNT; i++) if (i != Config.HOTBAR) BOUNDS[i][2] = 0;
         if (!Config.hud || player == null || mc.options.hudHidden || mc.getDebugHud().shouldShowDebugHud()) return;
+        animate();
         int accent = Config.accent();
         boolean editing = mc.currentScreen instanceof ChatScreen;
         extraPanels(c, mc, player, accent, editing);
 
-        if (Config.on[Config.BRAND]) brand(c, mc, player, accent, editing);
+        if (show(Config.BRAND)) brand(c, mc, player, accent, editing);
 
-        if (Config.on[Config.COORDS]) {
+        if (show(Config.COORDS)) {
             double dx = player.getX() - player.prevX;
             double dz = player.getZ() - player.prevZ;
             String coords = "X " + player.getBlockX() + "   Y " + player.getBlockY() + "   Z " + player.getBlockZ();
@@ -49,7 +50,7 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.KEYS]) {
+        if (show(Config.KEYS)) {
             open(c, Config.KEYS, 140, 46);
             Draw.text(c, "Горячие клавиши", 8, 6, accent);
             row(c, 19, "HUD", "Y");
@@ -57,7 +58,7 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.EFFECTS]) {
+        if (show(Config.EFFECTS)) {
             List<String[]> rows = new ArrayList<>();
             List<StatusEffectInstance> effects = new ArrayList<>();
             for (StatusEffectInstance effect : player.getStatusEffects()) {
@@ -87,7 +88,7 @@ public final class Hud {
             }
         }
 
-        if (Config.on[Config.SPOTIFY] && (Spotify.running || editing)) {
+        if (show(Config.SPOTIFY) && (Spotify.running || editing)) {
             open(c, Config.SPOTIFY, 190, 68);
             Draw.round(c, 6, 6, 42, 42, 8, 0x33FFFFFF);
             if (Spotify.art.isEmpty()) Draw.text(c, "♪", 24, 22, accent);
@@ -118,7 +119,7 @@ public final class Hud {
     private static void extraPanels(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, int accent, boolean editing) {
         var inventory = player.getInventory();
 
-        if (Config.on[Config.ARMOR]) {
+        if (show(Config.ARMOR)) {
             boolean vertical = (int) Config.num("armor.style", 0) == 1;
             open(c, Config.ARMOR, vertical ? 30 : 96, vertical ? 112 : 34);
             for (int i = 0; i < 4; i++) {
@@ -137,9 +138,9 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.TARGET]) target(c, mc, player, accent, editing);
+        if (show(Config.TARGET)) target(c, mc, player, accent, editing);
 
-        if (Config.on[Config.KEYSTROKES]) {
+        if (show(Config.KEYSTROKES)) {
             var o = mc.options;
             open(c, Config.KEYSTROKES, 70, 82);
             key(c, 25, 4, 20, "W", o.forwardKey.isPressed());
@@ -152,7 +153,7 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.COOLDOWNS]) {
+        if (show(Config.COOLDOWNS)) {
             List<String[]> rows = new ArrayList<>();
             List<Object> seen = new ArrayList<>();
             for (int i = 0; i < inventory.size(); i++) {
@@ -165,14 +166,14 @@ public final class Hud {
             list(c, Config.COOLDOWNS, "Cooldowns", rows, editing);
         }
 
-        if (Config.on[Config.TNT]) tnt(c, mc, player, editing);
+        if (show(Config.TNT)) tnt(c, mc, player, editing);
 
-        if (Config.on[Config.SATURATION]) {
+        if (show(Config.SATURATION)) {
             float saturation = player.getHungerManager().getSaturationLevel();
             bar(c, Config.SATURATION, "Saturation", String.format(Locale.ROOT, "%.1f", saturation), saturation / 20f);
         }
 
-        if (Config.on[Config.INVENTORY]) {
+        if (show(Config.INVENTORY)) {
             open(c, Config.INVENTORY, 170, 62);
             for (int i = 0; i < 27; i++) {
                 int x = 4 + i % 9 * 18;
@@ -186,7 +187,7 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.TOTEMS]) {
+        if (show(Config.TOTEMS)) {
             int totems = 0;
             for (int i = 0; i < inventory.size(); i++) {
                 if (inventory.getStack(i).isOf(Items.TOTEM_OF_UNDYING)) totems += inventory.getStack(i).getCount();
@@ -197,24 +198,24 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.FALL]) {
+        if (show(Config.FALL)) {
             int damage = player.fallDistance > 3 ? (int) Math.ceil(player.fallDistance - 3) : 0;
             if (damage > 0 || editing) bar(c, Config.FALL, "Fall Damage", damage + " HP", damage / 20f);
         }
 
-        if (Config.on[Config.HITS]) {
+        if (show(Config.HITS)) {
             String range = Combat.hits == 0 ? "—" : String.format(Locale.ROOT, "%.2f м", Combat.range);
             list(c, Config.HITS, "Hit Stats", new ArrayList<>(List.of(new String[]{"Всего", String.valueOf(Combat.hits)},
                     new String[]{"Дистанция", range})), editing);
         }
 
-        if (Config.on[Config.PROGRESS] && (player.isUsingItem() || editing)) {
+        if (show(Config.PROGRESS) && (player.isUsingItem() || editing)) {
             int total = player.isUsingItem() ? player.getActiveItem().getMaxUseTime(player) : 1;
             float done = player.isUsingItem() && total < 1200 ? 1f - player.getItemUseTimeLeft() / (float) total : 0.6f;
             bar(c, Config.PROGRESS, "Use", Math.round(done * 100) + "%", done);
         }
 
-        if (Config.on[Config.COMBO] && (Combat.combo > 0 || editing)) {
+        if (show(Config.COMBO) && (Combat.combo > 0 || editing)) {
             bar(c, Config.COMBO, "Hits", "x" + Math.max(Combat.combo, 1),
                     1f - (System.currentTimeMillis() - Combat.hitTime) / 3000f);
         }
@@ -291,6 +292,7 @@ public final class Hud {
         System.arraycopy(BOUNDS[Config.BRAND], 0, MUSIC, 0, 4);
         if (morph < 0.5f) {
             float a = 1f - morph * 2f;
+            Draw.halo(c, 10, 5, 12, 12, 6);
             Images.logo(c, 7, 2, 18, Config.size[Config.BRAND]);
             if (a > 0.05f) {
                 Draw.text(c, "Astrix", 28, 6, faded(accent, a));
@@ -483,6 +485,21 @@ public final class Hud {
         return false;
     }
 
+    private static final float[] appear = new float[Config.COUNT];
+    private static long appearFrame;
+
+    private static void animate() {
+        long now = System.currentTimeMillis();
+        float passed = Math.min(100, now - appearFrame);
+        appearFrame = now;
+        for (int i = 0; i < Config.COUNT; i++) appear[i] = ease(appear[i], Config.on[i] ? 1f : 0f, passed, 90f);
+    }
+
+    /** A panel stays on screen while it fades out. */
+    private static boolean show(int id) {
+        return appear[id] > 0.02f;
+    }
+
     /** Places a panel, draws its blurred background and moves drawing into its own coordinates. */
     private static void open(DrawContext c, int id, int w, int h) {
         float k = Config.size[id];
@@ -491,10 +508,15 @@ public final class Hud {
         b[3] = Math.round(h * k);
         b[0] = Math.round(Config.pos[id][0] * Math.max(0, c.getScaledWindowWidth() - b[2]));
         b[1] = Math.round(Config.pos[id][1] * Math.max(0, c.getScaledWindowHeight() - b[3]));
-        Draw.begin(c, b[0], b[1], k);
+        // Zooms in from the middle while appearing
+        float e = appear[id];
+        float zoom = 0.6f + 0.4f * e;
+        Draw.begin(c, Math.round(b[0] + b[2] * (1 - zoom) / 2), Math.round(b[1] + b[3] * (1 - zoom) / 2), k * zoom);
+        Draw.alpha = e;
         Draw.rounding(Config.num("round" + id, Config.num("round", 0.5f)));
         Draw.shadow(c, w, h, 6, Config.num("sh" + id, 0.45f), 2f + Config.num("shb" + id, 0.5f) * 16f);
-        Draw.blur(c, 0, 0, w, h, 6, Config.blur[id]);
+        Draw.halo(c, 0, 0, w, h, 6);
+        Draw.blur(c, 0, 0, w, h, 6, Math.max(Config.blur[id], 1f - e));
         Draw.round(c, 0, 0, w, h, 6, Config.background(Config.opacity[id]));
     }
 

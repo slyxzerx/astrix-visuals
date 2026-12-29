@@ -33,6 +33,7 @@ public class MenuScreen extends Screen {
     private static int tab = 0;
     private float scroll, scrollTarget;
     private Features.Feature expanded;
+    private Features.Feature binding;
     private final Map<Features.Feature, Float> progress = new HashMap<>();
     private final Map<Features.Feature, Settings> boxes = new HashMap<>();
     private long frame = Util.getMeasuringTimeMs();
@@ -241,8 +242,10 @@ public class MenuScreen extends Screen {
         c.getMatrices().translate(x, y, 0f);
         Draw.shadow(c, W, H, 12, 0.6f, 18f);
         c.getMatrices().pop();
+        Draw.halo(c, x, y, W, H, 12);
         Draw.round(c, x, y, W, H, 12, 0xF20E0D1A);
         Draw.round(c, x, y, 44, H, 12, 0x2A000000);
+        Draw.halo(c, x + 13, y + 11, 18, 18, 9);
         Images.logo(c, x + 10, y + 8, 24, 1f);
         Draw.text(c, "Astrix", x + 54, y + 10, Draw.WHITE);
         String title = !search.getText().isEmpty() ? "Поиск" : tab == SETTINGS ? "Настройки" : tab == PROFILE ? "Профиль" : TABS[tab];
@@ -384,8 +387,14 @@ public class MenuScreen extends Screen {
             Draw.round(c, cx, cy, CELL, cell.height(), 8, hover ? 0x26FFFFFF : 0x14FFFFFF);
             if (on) Draw.round(c, cx + 3, cy + 8, 2.5f, 13, 1, accent);
             boolean styled = f.styles().length > 0;
-            Draw.text(c, Draw.fit(f.name(), CELL - 66), cx + 11, cy + (styled ? 5 : 10), on ? Draw.WHITE : Draw.MUTED);
-            if (styled) Draw.text(c, f.styles()[Features.style(f.key()) % f.styles().length], cx + 11, cy + 17, accent);
+            String bind = Binds.name(f);
+            String under = f == binding ? "нажмите клавишу (Del)" : styled ? f.styles()[Features.style(f.key()) % f.styles().length] : "";
+            if (!bind.isEmpty() && f != binding) under += (under.isEmpty() ? "" : "  ") + "[" + bind + "]";
+            Draw.text(c, Draw.fit(f.name(), CELL - 88), cx + 11, cy + (under.isEmpty() ? 10 : 5), on ? Draw.WHITE : Draw.MUTED);
+            if (!under.isEmpty()) Draw.text(c, Draw.fit(under, CELL - 88), cx + 11, cy + 17, accent);
+            boolean dots = inside(mouseX, mouseY, cx + CELL - 74, cy + 6, 17, 17);
+            if (dots || f == binding) Draw.round(c, cx + CELL - 74, cy + 6, 17, 17, 6, (accent & 0xFFFFFF) | 0x44000000);
+            for (int d = 0; d < 3; d++) Draw.round(c, cx + CELL - 70 + d * 4, cy + 13.5f, 2, 2, 1, dots ? Draw.WHITE : Draw.MUTED);
             boolean gear = inside(mouseX, mouseY, cx + CELL - 56, cy + 6, 17, 17);
             if (gear || f == expanded) Draw.round(c, cx + CELL - 56, cy + 6, 17, 17, 6, (accent & 0xFFFFFF) | 0x44000000);
             Images.icon(c, "settings", cx + CELL - 53, cy + 9, 11, gear || f == expanded ? -1 : Draw.MUTED);
@@ -429,6 +438,7 @@ public class MenuScreen extends Screen {
         scroll = 0;
         scrollTarget = 0;
         expanded = null;
+        binding = null;
         progress.clear();
         search.setText("");
         show();
@@ -465,6 +475,8 @@ public class MenuScreen extends Screen {
                     Features.Feature f = cell.feature();
                     if (mouseY >= cell.y() + HEAD) {
                         box(f).click(mouseX, mouseY, button);
+                    } else if (button == 0 && inside(mouseX, mouseY, cell.x() + CELL - 74, cell.y() + 6, 17, 17)) {
+                        binding = binding == f ? null : f;
                     } else if (button == 1 || inside(mouseX, mouseY, cell.x() + CELL - 56, cell.y() + 6, 17, 17)) {
                         expanded = expanded == f ? null : f;
                     } else if (button == 0) {
@@ -594,6 +606,12 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (binding != null) {
+            boolean clear = keyCode == GLFW.GLFW_KEY_ESCAPE || keyCode == GLFW.GLFW_KEY_DELETE || keyCode == GLFW.GLFW_KEY_BACKSPACE;
+            Binds.set(binding, clear ? -1 : keyCode);
+            binding = null;
+            return true;
+        }
         if (expanded != null && box(expanded).key(keyCode)) return true;
         if (keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT) {
             close();

@@ -123,6 +123,7 @@ public final class Images {
             mc.getTextureManager().registerTexture(id, new NativeImageBackedTexture(image));
             CACHE.put(key + "_" + pixels, id);
         }
+        color = ((int) ((color >>> 24) * Draw.alpha) << 24) | (color & 0xFFFFFF);
         c.drawTexture(RenderLayer::getGuiTextured, id, x, y, 0f, 0f, size, size, pixels, pixels, pixels, pixels, color);
     }
 
