@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(GameRenderer.class)
@@ -33,5 +34,15 @@ public class GameRendererMixin {
         if (!Config.flag("aspect")) return;
         float stretch = 0.6f + Features.value("aspect", 0) * 0.8f;
         cir.setReturnValue(new Matrix4f().scaling(stretch, 1f, 1f).mul(cir.getReturnValue()));
+    }
+
+    @Inject(method = "renderHand", at = @At("HEAD"), require = 0)
+    private void astrix$handStart(CallbackInfo ci) {
+        com.astrix.HandFx.before();
+    }
+
+    @Inject(method = "renderHand", at = @At("RETURN"), require = 0)
+    private void astrix$handEnd(CallbackInfo ci) {
+        com.astrix.HandFx.after();
     }
 }

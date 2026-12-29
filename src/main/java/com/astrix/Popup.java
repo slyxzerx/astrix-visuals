@@ -15,6 +15,16 @@ public final class Popup {
         y = (int) Math.max(0, Math.min(mouseY, screenH - height()));
     }
 
+    public static void openHand(double mouseX, double mouseY, int screenW, int screenH) {
+        for (Features.Feature f : Features.ALL) {
+            if (!"hand".equals(f.key())) continue;
+            panel = -1;
+            settings = new Settings(f);
+            x = (int) Math.max(0, Math.min(mouseX, screenW - W));
+            y = (int) Math.max(0, Math.min(mouseY, screenH - height()));
+        }
+    }
+
     private static int height() {
         return 22 + settings.height();
     }
@@ -29,7 +39,7 @@ public final class Popup {
         c.getMatrices().push();
         c.getMatrices().translate(0f, 0f, 400f);
         Draw.round(c, x, y, W, height(), 9, 0xF8141226);
-        Draw.text(c, Config.NAMES[panel], x + 8, y + 7, Config.accent());
+        Draw.text(c, panel < 0 ? "Custom Hand" : Config.NAMES[panel], x + 8, y + 7, Config.accent());
         settings.render(c, x, y + 20, W);
         c.getMatrices().pop();
     }

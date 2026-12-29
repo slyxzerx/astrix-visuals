@@ -59,6 +59,11 @@ public final class Spotify {
         }
     }
 
+    /** Moves the song forwards or backwards. */
+    public static void skip(int seconds) {
+        if (length > 0) seek((float) Math.max(0, Math.min(1, progress() + seconds / length)));
+    }
+
     private static void watch() {
         try {
             Process process = script("-ParentId", String.valueOf(ProcessHandle.current().pid()));
@@ -91,7 +96,7 @@ public final class Spotify {
         Thread thread = new Thread(() -> {
             while (true) {
                 try {
-                    if (Config.on[Config.SPOTIFY]) poll();
+                    if (Config.on[Config.SPOTIFY] || Config.on[Config.BRAND]) poll();
                     Thread.sleep(1000);
                 } catch (InterruptedException e) {
                     return;

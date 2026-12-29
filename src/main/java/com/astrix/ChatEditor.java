@@ -35,6 +35,7 @@ public final class ChatEditor {
                 }
                 if (dragging >= 0) move(s.width, s.height, mouseX, mouseY);
                 Popup.drag(mouseX);
+                HandFx.drag(mouseX, mouseY, s.height);
             });
             ScreenEvents.afterRender(screen).register((s, c, mouseX, mouseY, delta) -> {
                 if (editing) toggle(c, s.width, s.height, delta);
@@ -51,7 +52,7 @@ public final class ChatEditor {
                     Config.save();
                     return false;
                 }
-                if (button == 0 && Hud.clickSpotify(mouseX, mouseY)) return false;
+                if (button == 0 && (Hud.clickSpotify(mouseX, mouseY) || Hud.clickMusic(mouseX, mouseY))) return false;
                 for (int i = 0; i < Config.COUNT; i++) {
                     int[] b = Hud.BOUNDS[i];
                     if (!Config.hud || !Config.on[i] || b[2] == 0 || mouseX < b[0] || mouseX >= b[0] + b[2]
@@ -68,10 +69,16 @@ public final class ChatEditor {
                         return false;
                     }
                 }
+                // The item in hand: left button drags it, right button opens its settings
+                if (mouseY < s.height - 16 && Config.flag("hand") && HandFx.hover != 0) {
+                    if (button == 1) Popup.openHand(mouseX, mouseY, s.width, s.height);
+                    else if (button == 0) HandFx.startDrag(mouseX, mouseY);
+                    return false;
+                }
                 return true;
             });
             ScreenMouseEvents.allowMouseRelease(screen).register((s, mouseX, mouseY, button) -> {
-                if (Popup.release()) return false;
+                if (Popup.release() || HandFx.stopDrag()) return false;
                 if (dragging < 0) return true;
                 dragging = -1;
                 Config.save();
@@ -81,6 +88,7 @@ public final class ChatEditor {
                 if (dragging >= 0) Config.save();
                 dragging = -1;
                 editing = false;
+                HandFx.stopDrag();
                 Popup.close();
             });
         });

@@ -17,7 +17,7 @@ public final class Config {
             FALL = 14, HITS = 15, PROGRESS = 16, COMBO = 17, COUNT = 18;
     public static final String[] NAMES = {"Watermark", "Координаты", "Hotkeys", "Potions", "Spotify", "Кастом хотбар",
             "Armor HUD", "Target HUD", "Keystrokes", "Cooldowns", "TNT Timer", "Saturation", "Inventory HUD",
-            "Totem Bar", "Fall Damage", "Hits", "Use Progress", "Combo"};
+            "Totem Bar", "Fall Damage", "Hit Stats", "Use Progress", "Hits"};
 
     public static boolean hud = true;
     public static boolean grid = true;
@@ -152,6 +152,13 @@ public final class Config {
             System.err.println("Astrix: config not loaded: " + e.getMessage());
             return;
         }
+        // The hand can now move twice as far: keep positions saved by older versions
+        if (!flag("handRange2")) {
+            for (String key : new String[]{"hand.0", "hand.1"}) {
+                if (extra.containsKey(key)) set(key, 0.5f + (num(key, 0.5f) - 0.5f) / 2f);
+            }
+            extra.setProperty("handRange2", "true");
+        }
         hud = Boolean.parseBoolean(extra.getProperty("hud", "true"));
         grid = Boolean.parseBoolean(extra.getProperty("grid", "true"));
         hue = read("hue", hue, 0, 1);
@@ -169,6 +176,7 @@ public final class Config {
     }
 
     public static void save() {
+        extra.setProperty("handRange2", "true");
         extra.setProperty("hud", String.valueOf(hud));
         extra.setProperty("grid", String.valueOf(grid));
         extra.setProperty("hue", String.valueOf(hue));

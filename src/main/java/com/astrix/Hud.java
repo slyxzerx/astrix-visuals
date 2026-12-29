@@ -3,6 +3,7 @@ package com.astrix;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.PlayerSkinDrawer;
+import net.minecraft.enchantment.Enchantment;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -34,19 +35,7 @@ public final class Hud {
         boolean editing = mc.currentScreen instanceof ChatScreen;
         extraPanels(c, mc, player, accent, editing);
 
-        if (Config.on[Config.BRAND]) {
-            PlayerListEntry entry = mc.getNetworkHandler() == null ? null
-                    : mc.getNetworkHandler().getPlayerListEntry(player.getUuid());
-            int ping = entry == null ? 0 : entry.getLatency();
-            String info = player.getName().getString() + "   " + mc.getCurrentFps() + " fps   " + ping + " ms";
-            int brand = Draw.width("Astrix");
-            int w = 28 + brand + 14 + Draw.width(info) + 10;
-            open(c, Config.BRAND, w, 22);
-            Images.logo(c, 7, 2, 18, Config.size[Config.BRAND]);
-            Draw.text(c, "Astrix", 28, 6, accent);
-            Draw.text(c, info, 28 + brand + 14, 6, Draw.WHITE);
-            Draw.end(c);
-        }
+        if (Config.on[Config.BRAND]) brand(c, mc, player, accent, editing);
 
         if (Config.on[Config.COORDS]) {
             double dx = player.getX() - player.prevX;
@@ -148,27 +137,7 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (Config.on[Config.TARGET]) {
-            Entity looked = mc.targetedEntity;
-            if (looked == null && System.currentTimeMillis() - Combat.hitTime < 3000) looked = Combat.target;
-            LivingEntity target = looked instanceof LivingEntity living && living.isAlive() && !living.isInvisible()
-                    && player.canSee(living) ? living : editing ? player : null;
-            if (target != null) {
-                open(c, Config.TARGET, 140, 40);
-                Draw.round(c, 5, 5, 30, 30, 7, 0x22FFFFFF);
-                if (target instanceof AbstractClientPlayerEntity other) {
-                    PlayerSkinDrawer.draw(c, other.getSkinTextures(), 8, 8, 24);
-                } else {
-                    Images.logo(c, 9, 9, 22, Config.size[Config.TARGET]);
-                }
-                Draw.text(c, Draw.fit(target.getName().getString(), 96), 40, 7, Draw.WHITE);
-                float health = target.getHealth() + target.getAbsorptionAmount();
-                Draw.text(c, String.format(Locale.ROOT, "%.1f HP", health), 40, 18, Draw.MUTED);
-                Draw.round(c, 40, 31, 94, 4, 2, 0x33FFFFFF);
-                Draw.round(c, 40, 31, 94 * Math.min(1f, target.getHealth() / target.getMaxHealth()), 4, 2, accent);
-                Draw.end(c);
-            }
-        }
+        if (Config.on[Config.TARGET]) target(c, mc, player, accent, editing);
 
         if (Config.on[Config.KEYSTROKES]) {
             var o = mc.options;
@@ -196,16 +165,7 @@ public final class Hud {
             list(c, Config.COOLDOWNS, "Cooldowns", rows, editing);
         }
 
-        if (Config.on[Config.TNT]) {
-            List<String[]> rows = new ArrayList<>();
-            for (Entity e : mc.world.getEntities()) {
-                if (e instanceof TntEntity tnt && rows.size() < 4 && player.canSee(tnt)) {
-                    rows.add(new String[]{"TNT " + (int) player.distanceTo(tnt) + " м",
-                            String.format(Locale.ROOT, "%.1f с", tnt.getFuse() / 20f)});
-                }
-            }
-            list(c, Config.TNT, "TNT Timer", rows, editing);
-        }
+        if (Config.on[Config.TNT]) tnt(c, mc, player, editing);
 
         if (Config.on[Config.SATURATION]) {
             float saturation = player.getHungerManager().getSaturationLevel();
@@ -244,7 +204,7 @@ public final class Hud {
 
         if (Config.on[Config.HITS]) {
             String range = Combat.hits == 0 ? "—" : String.format(Locale.ROOT, "%.2f м", Combat.range);
-            list(c, Config.HITS, "Hits", new ArrayList<>(List.of(new String[]{"Всего", String.valueOf(Combat.hits)},
+            list(c, Config.HITS, "Hit Stats", new ArrayList<>(List.of(new String[]{"Всего", String.valueOf(Combat.hits)},
                     new String[]{"Дистанция", range})), editing);
         }
 
@@ -254,8 +214,8 @@ public final class Hud {
             bar(c, Config.PROGRESS, "Use", Math.round(done * 100) + "%", done);
         }
 
-        if (Config.on[Config.COMBO] && (Combat.combo > 1 || editing)) {
-            bar(c, Config.COMBO, "Combo", "x" + Math.max(Combat.combo, 1),
+        if (Config.on[Config.COMBO] && (Combat.combo > 0 || editing)) {
+            bar(c, Config.COMBO, "Hits", "x" + Math.max(Combat.combo, 1),
                     1f - (System.currentTimeMillis() - Combat.hitTime) / 3000f);
         }
 
@@ -278,6 +238,207 @@ public final class Hud {
                 c.fill(48, h - i * 2 - 2, w - 48, h - i * 2, color);
             }
         }
+    }
+
+    // ---- watermark that turns into a music bar ----
+
+    private static float morph, expand, shownWidth;
+    private static long brandFrame, lastPlaying;
+    private static final int[] MUSIC = new int[4];
+
+    private static float ease(float from, float to, float passed, float speed) {
+        float next = from + (to - from) * (1f - (float) Math.exp(-passed / speed));
+        return Math.abs(to - next) < 0.005f ? to : next;
+    }
+
+    private static int faded(int color, float alpha) {
+        return ((int) ((color >>> 24) * Math.max(0, Math.min(1, alpha))) << 24) | (color & 0xFFFFFF);
+    }
+
+    private static boolean over(MinecraftClient mc, int[] b) {
+        var window = mc.getWindow();
+        double x = mc.mouse.getX() * window.getScaledWidth() / Math.max(1, window.getWidth());
+        double y = mc.mouse.getY() * window.getScaledHeight() / Math.max(1, window.getHeight());
+        return b[2] > 0 && x >= b[0] && x < b[0] + b[2] && y >= b[1] && y < b[1] + b[3];
+    }
+
+    private static void brand(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, int accent, boolean editing) {
+        long now = System.currentTimeMillis();
+        float passed = Math.min(100, now - brandFrame);
+        brandFrame = now;
+        if (Spotify.playing) lastPlaying = now;
+        boolean hover = editing && morph > 0.5f && over(mc, MUSIC);
+        boolean music = !Config.on[Config.SPOTIFY] && Spotify.running && !Spotify.song.isEmpty()
+                && (now - lastPlaying < 5000 || hover);
+        morph = ease(morph, music ? 1f : 0f, passed, 110f);
+        expand = ease(expand, music && hover ? 1f : 0f, passed, 90f);
+
+        PlayerListEntry entry = mc.getNetworkHandler() == null ? null
+                : mc.getNetworkHandler().getPlayerListEntry(player.getUuid());
+        int ping = entry == null ? 0 : entry.getLatency();
+        String info = player.getName().getString() + "   " + mc.getCurrentFps() + " fps   " + ping + " ms";
+        int brand = Draw.width("Astrix");
+        float plain = 28 + brand + 14 + Draw.width(info) + 10;
+        String song = Draw.fit(Spotify.song, 110);
+        float compact = 28 + Draw.width(song) + 34;
+        float target = plain + (compact - plain) * morph;
+        target += Math.max(0, 150 - compact) * expand;
+        shownWidth = shownWidth == 0 ? target : ease(shownWidth, target, passed, 60f);
+        int w = Math.round(shownWidth);
+        int h = 22 + Math.round(42 * expand);
+
+        open(c, Config.BRAND, w, h);
+        System.arraycopy(BOUNDS[Config.BRAND], 0, MUSIC, 0, 4);
+        if (morph < 0.5f) {
+            float a = 1f - morph * 2f;
+            Images.logo(c, 7, 2, 18, Config.size[Config.BRAND]);
+            if (a > 0.05f) {
+                Draw.text(c, "Astrix", 28, 6, faded(accent, a));
+                Draw.text(c, info, 28 + brand + 14, 6, faded(Draw.WHITE, a));
+            }
+        } else {
+            float a = morph * 2f - 1f;
+            if (Spotify.art.isEmpty()) Draw.text(c, "♪", 12, 6, accent);
+            else Images.art(c, Spotify.art, 6, 3, 16, Config.size[Config.BRAND]);
+            if (a > 0.05f) Draw.text(c, song, 28, 6, faded(Draw.WHITE, a));
+            for (int i = 0; i < 5; i++) {
+                double wave = Math.abs(Math.sin(now / (110.0 + i * 37) + i));
+                float bar = Spotify.playing ? 2 + (float) (wave * 9) : 2;
+                Draw.round(c, w - 25 + i * 3.5f, 11 - bar / 2, 2.5f, bar, 1, accent);
+            }
+            if (expand > 0.85f) {
+                String[] labels = {"«", "−10", Spotify.playing ? "II" : "▶", "+10", "»"};
+                int start = (w - 128) / 2;
+                for (int i = 0; i < 5; i++) {
+                    int bx = start + i * 26;
+                    Draw.round(c, bx, 24, 24, 17, 8, i == 2 ? accent : 0x2AFFFFFF);
+                    Draw.text(c, labels[i], bx + 12 - Draw.width(labels[i]) / 2, 28, i == 2 ? 0xFF100C24 : Draw.WHITE);
+                }
+                float done = Spotify.progress();
+                Draw.round(c, 8, 46, w - 16, 3, 1.5f, 0x33FFFFFF);
+                if (done > 0) Draw.round(c, 8, 46, (w - 16) * done, 3, 1.5f, accent);
+                Draw.text(c, Spotify.clock(done), 8, 52, Draw.MUTED);
+                Draw.text(c, Spotify.clock(1f), w - 8 - Draw.width(Spotify.clock(1f)), 52, Draw.MUTED);
+            }
+        }
+        Draw.end(c);
+    }
+
+    /** Buttons and progress bar of the opened music bar. */
+    public static boolean clickMusic(double mouseX, double mouseY) {
+        int[] b = BOUNDS[Config.BRAND];
+        if (b[2] == 0 || expand < 0.85f) return false;
+        double x = (mouseX - b[0]) / Config.size[Config.BRAND];
+        double y = (mouseY - b[1]) / Config.size[Config.BRAND];
+        double w = b[2] / Config.size[Config.BRAND];
+        if (x >= 8 && x <= w - 8 && y >= 43 && y < 52) {
+            Spotify.seek((float) ((x - 8) / (w - 16)));
+            return true;
+        }
+        double start = (w - 128) / 2;
+        for (int i = 0; i < 5; i++) {
+            if (x < start + i * 26 || x >= start + i * 26 + 24 || y < 24 || y >= 41) continue;
+            if (i == 0) Spotify.press(Spotify.PREVIOUS);
+            else if (i == 1) Spotify.skip(-10);
+            else if (i == 2) Spotify.press(Spotify.PLAY);
+            else if (i == 3) Spotify.skip(10);
+            else Spotify.press(Spotify.NEXT);
+            return true;
+        }
+        return false;
+    }
+
+    // ---- Target HUD ----
+
+    private static LivingEntity shownTarget;
+    private static float shownHp, trailHp;
+    private static long targetFrame;
+
+    private static void target(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, int accent, boolean editing) {
+        Entity looked = mc.targetedEntity;
+        if (looked == null && System.currentTimeMillis() - Combat.hitTime < 3000) looked = Combat.target;
+        LivingEntity target = looked instanceof LivingEntity living && living.isAlive() && !living.isInvisible()
+                && player.canSee(living) ? living : editing ? player : null;
+        long now = System.currentTimeMillis();
+        float passed = Math.min(100, now - targetFrame);
+        targetFrame = now;
+        if (target == null) return;
+        float health = target.getHealth() + target.getAbsorptionAmount();
+        if (target != shownTarget) {
+            shownTarget = target;
+            shownHp = trailHp = health;
+        }
+        shownHp = ease(shownHp, health, passed, 130f);
+        trailHp = Math.max(shownHp, ease(trailHp, health, passed, 420f));
+        float max = Math.max(1f, target.getMaxHealth());
+
+        int id = Config.TARGET;
+        open(c, id, 140, 40);
+        int back = Config.background(Config.opacity[id]);
+        Draw.round(c, 5, 5, 30, 30, 7, 0x22FFFFFF);
+        if (target instanceof AbstractClientPlayerEntity other) {
+            PlayerSkinDrawer.draw(c, other.getSkinTextures(), 8, 8, 24);
+        } else {
+            Images.logo(c, 9, 9, 22, Config.size[id]);
+        }
+        Draw.text(c, Draw.fit(target.getName().getString(), 96), 40, 7, Draw.WHITE);
+        Draw.text(c, String.format(Locale.ROOT, "%.1f HP", shownHp), 40, 18, Draw.MUTED);
+        Draw.round(c, 40, 31, 94, 4, 2, 0x33FFFFFF);
+        Draw.round(c, 40, 31, 94 * Math.min(1f, trailHp / max), 4, 2, 0x88FFFFFF);
+        Draw.round(c, 40, 31, 94 * Math.min(1f, shownHp / max), 4, 2, accent);
+
+        ItemStack held = target.getMainHandStack();
+        if (!held.isEmpty()) {
+            List<String> enchants = new ArrayList<>();
+            for (var e : held.getEnchantments().getEnchantmentEntries()) {
+                if (enchants.size() < 4) enchants.add(Enchantment.getName(e.getKey(), e.getIntValue()).getString());
+            }
+            int tall = Math.max(22, 14 + enchants.size() * 10);
+            Draw.round(c, 0, 43, 140, tall, 6, back);
+            c.drawItem(held, 5, 46);
+            Draw.text(c, Draw.fit(held.getName().getString(), 108), 26, 47, Draw.WHITE);
+            for (int i = 0; i < enchants.size(); i++) Draw.text(c, Draw.fit(enchants.get(i), 108), 26, 57 + i * 10, Draw.MUTED);
+        }
+
+        if (target.isUsingItem()) {
+            ItemStack used = target.getActiveItem();
+            int total = used.getMaxUseTime(target);
+            boolean timed = total > 0 && total < 1200;
+            float done = timed ? 1f - target.getItemUseTimeLeft() / (float) total : 1f;
+            // Food and drinks count down; a shield or a bow counts the time it is held
+            float seconds = (timed ? target.getItemUseTimeLeft() : target.getItemUseTime()) / 20f;
+            // Moves to the left side when there is no room on the right
+            boolean fits = BOUNDS[id][0] + 172 * Config.size[id] <= c.getScaledWindowWidth();
+            int cx = fits ? 157 : -17;
+            Draw.round(c, cx - 14, 6, 28, 28, 14, back);
+            for (int i = 0; i < 40; i++) {
+                double a = -Math.PI / 2 + Math.PI * 2 * i / 40;
+                Draw.round(c, cx + (float) Math.cos(a) * 13 - 1, 20 + (float) Math.sin(a) * 13 - 1, 2, 2, 1,
+                        i / 40f < done ? accent : 0x33FFFFFF);
+            }
+            c.drawItem(used, cx - 8, 12);
+            String left = String.format(Locale.ROOT, "%.1fс", seconds);
+            Draw.text(c, left, cx - Draw.width(left) / 2, 36, Draw.WHITE);
+        }
+        Draw.end(c);
+    }
+
+    /** Small red tags with the time left before each visible TNT explodes. */
+    private static void tnt(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, boolean editing) {
+        List<String> rows = new ArrayList<>();
+        for (Entity e : mc.world.getEntities()) {
+            if (e instanceof TntEntity tnt && rows.size() < 4 && player.canSee(tnt)) {
+                rows.add(String.format(Locale.ROOT, "TNT %.1f", tnt.getFuse() / 20f));
+            }
+        }
+        if (rows.isEmpty() && editing) rows.add("TNT 4.0");
+        if (rows.isEmpty()) return;
+        int w = 40;
+        int h = rows.size() * 11 + 1;
+        open(c, Config.TNT, w, h);
+        Draw.round(c, 0, 0, w, h, 4, ((int) (Config.opacity[Config.TNT] * 255) << 24) | 0xD02B2B);
+        for (int i = 0; i < rows.size(); i++) Draw.text(c, rows.get(i), (w - Draw.width(rows.get(i))) / 2, 2 + i * 11, Draw.WHITE);
+        Draw.end(c);
     }
 
     private static void key(DrawContext c, int x, int y, int w, String label, boolean down) {

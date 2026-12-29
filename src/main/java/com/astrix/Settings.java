@@ -14,15 +14,18 @@ public final class Settings {
     private final Features.Feature feature;
     private int x, y, w, active = -1;
     private boolean capturing;
+    private final HandPanel hand;
 
     public Settings(Features.Feature feature) {
         this.panel = feature.panel();
         this.feature = panel >= 0 ? null : feature;
+        this.hand = panel < 0 && feature.key().equals("hand") ? new HandPanel() : null;
     }
 
     public Settings(int panel) {
         this.panel = panel;
         this.feature = null;
+        this.hand = null;
     }
 
     private List<String> labels() {
@@ -47,6 +50,7 @@ public final class Settings {
     }
 
     public int height() {
+        if (hand != null) return HandPanel.HEIGHT;
         return 6 + labels().size() * 17 + (styles().length > 0 ? 20 : 0) + (panel == Config.HOTBAR || zoom() ? 18 : 0);
     }
 
@@ -77,6 +81,10 @@ public final class Settings {
     }
 
     public void render(DrawContext c, int left, int top, int width) {
+        if (hand != null) {
+            hand.render(c, left, top, width);
+            return;
+        }
         x = left;
         y = top;
         w = width;
@@ -111,6 +119,10 @@ public final class Settings {
     }
 
     public void click(double mouseX, double mouseY, int button) {
+        if (hand != null) {
+            hand.click(mouseX, mouseY, button);
+            return;
+        }
         int row = y + 4;
         String[] styles = styles();
         if (styles.length > 0) {
@@ -135,10 +147,12 @@ public final class Settings {
     }
 
     public void drag(double mouseX) {
+        if (hand != null) hand.drag(mouseX);
         if (active >= 0) set(active, (float) Math.max(0, Math.min(1, (mouseX - x - 90) / (w - 100))));
     }
 
     public boolean release() {
+        if (hand != null) return hand.release();
         if (active < 0) return false;
         active = -1;
         Config.save();
