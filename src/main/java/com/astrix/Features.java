@@ -39,6 +39,13 @@ public final class Features {
         return (int) Config.num(key + ".style", 0);
     }
 
+    /** Second selector of a feature: its config key and names, or null. */
+    public static String[] extra(String key) {
+        if ("particles".equals(key)) return s("comet", "Кометы: все виды", "Кометы: летающие точки", "Кометы: пролетающие", "Кометы: вокруг тебя", "Кометы: падающие");
+        if ("killEffect".equals(key)) return s("killWho", "Мои убийства", "Все смерти рядом");
+        return null;
+    }
+
     /** Slider value 0..1. */
     public static float value(String key, int index) {
         for (Feature f : ALL) {
@@ -68,11 +75,12 @@ public final class Features {
         add(v, "hitColor", "Hit Color", s(), s("Прозрачность"), 0.65f);
         add(v, "hitbox", "Hitbox Customizer", s("Рамка", "Углы", "Заливка"), s("Толщина"), 0.3f);
         add(v, "hitRange", "Hit Range", s(), s());
-        add(v, "jumpCircle", "Jump Circle", s("Кольцо", "Двойное", "Волна", "Звёздный", "Неон", "Логотип", "Портал"), s("Радиус", "Время"), 0.5f, 0.5f);
+        add(v, "jumpCircle", "Jump Circle", s("Кольцо", "Двойное", "Волна", "Звёздный", "Неон", "Логотип", "Портал", "Руны", "Мандала", "Пульсар", "Шестигранник"), s("Радиус", "Время"), 0.5f, 0.5f);
         add(v, "nimb", "Nimb", s("Кольцо", "Двойной", "Звёзды"), s("Радиус"), 0.4f);
         add(v, "targetEsp", "Target ESP", s("Кольцо", "Призраки", "Кристаллы", "Квадрат", "Спираль", "Атом", "Печать", "Корона", "Молнии", "Захват", "Звездопад"), s("Размер", "Скорость"), 0.5f, 0.5f);
-        add(v, "trails", "Trails", s("Лента", "Звёзды", "Кометы", "Точки", "Двойная"), s("Ширина", "Длина", "Высота", "Размытие", "Количество", "Сияние"), 0.4f, 0.5f, 0.6f, 0.5f, 0.4f, 0.5f);
-        add(v, "particles", "World Particles", s("Светлячки", "Звёзды", "Пузыри"), s("Количество", "Размер"), 0.4f, 0.4f);
+        add(v, "trails", "Trails", s("Лента", "Звёзды", "Кометы", "Точки", "Двойная", "Бабочки", "Мечи"), s("Ширина", "Длина", "Высота", "Размытие", "Количество", "Сияние"), 0.4f, 0.5f, 0.6f, 0.5f, 0.4f, 0.5f);
+        add(v, "particles", "World Particles", s("Светлячки", "Звёзды", "Пузыри"), s("Количество", "Размер", "Звёзды", "Кометы", "Скорость"), 0.4f, 0.4f, 0.25f, 0.25f, 0.4f);
+        add(v, "killEffect", "Kill Effects", s("Ангел", "Демон: чёрные перья", "Демон: перепонки", "Случайно"), s("Крылья", "Длительность"), 0.5f, 0.5f);
         add(v, "weather", "Weather", s("Дождь", "Снег", "Звёздный дождь"), s("Количество"), 0.5f);
         add(v, "snowGround", "Снег на земле", s(), s("Толщина"), 0.5f);
         add(v, "footprints", "Следы на снегу", s(), s("Время"), 0.5f);

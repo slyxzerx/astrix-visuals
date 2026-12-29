@@ -12,7 +12,9 @@ public final class Crosshair {
         float gap = Features.value("crosshair", 1) * 6;
         float thick = 0.5f + Features.value("crosshair", 2) * 2.5f;
         float spread = Features.value("crosshair", 3) * 12;
+        Config.use("crosshair");
         int color = Config.accent();
+        Config.use(null);
         int style = Features.style("crosshair");
         float ready = MinecraftClient.getInstance().player.getAttackCooldownProgress(0f);
         // The parts fly apart on a swing and come back as the attack recharges

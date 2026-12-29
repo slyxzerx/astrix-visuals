@@ -5,14 +5,16 @@ import net.minecraft.client.gui.DrawContext;
 /** Right click settings of a HUD panel while the chat is open. */
 public final class Popup {
     private static final int W = 204;
+    /** The window is drawn 1.5 times smaller than its layout. */
+    private static final float S = 1f / 1.5f;
     private static Settings settings;
     private static int panel, x, y;
 
     public static void open(int id, double mouseX, double mouseY, int screenW, int screenH) {
         panel = id;
         settings = new Settings(id);
-        x = (int) Math.max(0, Math.min(mouseX, screenW - W));
-        y = (int) Math.max(0, Math.min(mouseY, screenH - height()));
+        x = (int) Math.max(0, Math.min(mouseX, screenW - W * S));
+        y = (int) Math.max(0, Math.min(mouseY, screenH - height() * S));
     }
 
     public static void openHand(double mouseX, double mouseY, int screenW, int screenH) {
@@ -20,8 +22,8 @@ public final class Popup {
             if (!"hand".equals(f.key())) continue;
             panel = -1;
             settings = new Settings(f);
-            x = (int) Math.max(0, Math.min(mouseX, screenW - W));
-            y = (int) Math.max(0, Math.min(mouseY, screenH - height()));
+            x = (int) Math.max(0, Math.min(mouseX, screenW - W * S));
+            y = (int) Math.max(0, Math.min(mouseY, screenH - height() * S));
         }
     }
 
@@ -36,11 +38,18 @@ public final class Popup {
 
     public static void render(DrawContext c) {
         if (settings == null) return;
+        // Same transparency and blur as the panel itself; the hand window follows the watermark
+        int look = panel < 0 ? Config.BRAND : panel;
         c.getMatrices().push();
         c.getMatrices().translate(0f, 0f, 400f);
-        Draw.round(c, x, y, W, height(), 9, 0xF8141226);
-        Draw.text(c, panel < 0 ? "Custom Hand" : Config.NAMES[panel], x + 8, y + 7, Config.accent());
-        settings.render(c, x, y + 20, W);
+        Draw.begin(c, x, y, S);
+        Draw.rounding(Config.num("round" + look, Config.num("round", 0.5f)));
+        Draw.blur(c, 0, 0, W, height(), 9, Config.blur[look]);
+        Draw.round(c, 0, 0, W, height(), 9, Config.background(Config.opacity[look]));
+        Config.use(panel < 0 ? "hand" : "p" + panel);
+        Draw.text(c, panel < 0 ? "Custom Hand" : Config.NAMES[panel], 8, 7, Config.accent());
+        settings.render(c, 0, 20, W);
+        Draw.end(c);
         c.getMatrices().pop();
     }
 
@@ -50,16 +59,16 @@ public final class Popup {
 
     public static boolean click(double mouseX, double mouseY, int button) {
         if (settings == null) return false;
-        if (mouseX < x || mouseX > x + W || mouseY < y || mouseY > y + height()) {
+        if (mouseX < x || mouseX > x + W * S || mouseY < y || mouseY > y + height() * S) {
             close();
             return false;
         }
-        settings.click(mouseX, mouseY, button);
+        settings.click((mouseX - x) / S, (mouseY - y) / S, button);
         return true;
     }
 
     public static void drag(double mouseX) {
-        if (settings != null) settings.drag(mouseX);
+        if (settings != null) settings.drag((mouseX - x) / S);
     }
 
     public static boolean release() {

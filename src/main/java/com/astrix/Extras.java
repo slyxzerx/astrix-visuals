@@ -110,7 +110,7 @@ public final class Extras {
         int size = 128;
         int style = Features.style("enchant");
         float strength = 0.25f + Features.value("enchant", 0);
-        float hue = Config.num("enchantHue", Config.hue);
+        float hue = Config.hueOf("enchant");
         double t = now % 1000000 / 1000.0 * (0.2 + Features.value("enchant", 1) * 2);
         int[] pixels = new int[size * size];
         for (int y = 0; y < size; y++) {
@@ -196,9 +196,11 @@ public final class Extras {
     }
 
     private static void hurtColor(MinecraftClient client) {
+        Config.use("hitColor");
         int color = Config.flag("hitColor")
                 ? ((int) ((1f - Features.value("hitColor", 0) * 0.8f) * 255) << 24) | (Config.accent() & 0xFFFFFF)
                 : 0xB2FF0000;
+        Config.use(null);
         if (hitColor == 0) hitColor = 0xB2FF0000;
         if (color == hitColor) return;
         hitColor = color;

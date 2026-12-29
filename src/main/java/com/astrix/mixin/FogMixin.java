@@ -18,7 +18,9 @@ public class FogMixin {
         if (!Config.flag("fog") || player == null || player.isSubmergedInWater() || player.isInLava()
                 || player.hasStatusEffect(StatusEffects.BLINDNESS) || player.hasStatusEffect(StatusEffects.DARKNESS)) return;
         float end = 24f + com.astrix.Features.value("fog", 0) * 300f;
+        Config.use("fog");
         int color = Config.accent();
+        Config.use(null);
         cir.setReturnValue(new Fog(end * 0.25f, end, cir.getReturnValue().shape(),
                 (color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f, 1f));
     }

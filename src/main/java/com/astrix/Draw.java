@@ -40,6 +40,7 @@ public final class Draw {
         k = 1f;
         panelRounding = -1f;
         alpha = 1f;
+        Config.use(null);
     }
 
     /** Fade of the panel being drawn. */

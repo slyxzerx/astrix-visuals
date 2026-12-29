@@ -29,8 +29,9 @@ public final class WorldFx {
 
     private static final ArrayDeque<Mark> trail = new ArrayDeque<>();
     private static final List<Mark> jumps = new ArrayList<>();
-    private static final float[][] SEEDS = new float[1500][4];
+    private static final float[][] SEEDS = new float[4000][4];
     private static boolean wasOnGround;
+    private static final ArrayDeque<Vec3d> history = new ArrayDeque<>();
     private record Star(Vec3d pos, long time, float seed) {}
 
     private static final ArrayDeque<Star> stars = new ArrayDeque<>();
@@ -131,6 +132,7 @@ public final class WorldFx {
         Random random = new Random(11);
         for (float[] s : SEEDS) for (int i = 0; i < 4; i++) s[i] = random.nextFloat();
         WorldRenderEvents.AFTER_TRANSLUCENT.register(WorldFx::render);
+        WorldRenderEvents.AFTER_ENTITIES.register(KillFx::render);
     }
 
     public static void tick(MinecraftClient client) {
@@ -139,8 +141,14 @@ public final class WorldFx {
             trail.clear();
             jumps.clear();
             stars.clear();
+            history.clear();
             return;
         }
+        history.addFirst(player.getPos());
+        if (history.size() > 80) history.removeLast();
+        // A teleport must not stretch the followers across the map
+        if (player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 100) history.clear();
+        KillFx.tick(client);
         long now = System.currentTimeMillis();
         boolean ground = player.isOnGround();
         if (wasOnGround && !ground && player.getVelocity().y > 0) jumps.add(new Mark(player.getPos(), now));
@@ -162,7 +170,7 @@ public final class WorldFx {
         while (!trail.isEmpty() && now - trail.peekLast().time > life) trail.removeLast();
 
         int kind = Features.style("trails");
-        if (Config.flag("trails") && kind >= 1 && kind <= 3 && player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001) {
+        if (Config.flag("trails") && (kind == 1 || kind == 3) && player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001) {
             double width = 0.15 + Features.value("trails", 0) * 1.2;
             double height = 0.2 + Features.value("trails", 2) * 1.6;
             int count = 1 + Math.round(Features.value("trails", 4) * 10);
@@ -174,6 +182,33 @@ public final class WorldFx {
             }
         }
         while (stars.size() > 900 || !stars.isEmpty() && now - stars.peekLast().time > life * 2) stars.removeLast();
+    }
+
+    /** Prepares the drawing helpers for a pass. */
+    static void begin(WorldRenderContext ctx) {
+        mc = MinecraftClient.getInstance();
+        buffers = mc.getBufferBuilders().getEntityVertexConsumers();
+        m = ctx.matrixStack() == null ? new Matrix4f() : ctx.matrixStack().peek().getPositionMatrix();
+        camera = ctx.camera().getPos();
+        right = new Vector3f(1, 0, 0).rotate(ctx.camera().getRotation());
+        up = new Vector3f(0, 1, 0).rotate(ctx.camera().getRotation());
+    }
+
+    /** Textured quad seen from both sides. */
+    static void textured(String name, Vec3d[] p, float[] u, float[] v, int color) {
+        VertexConsumer out = buffers.getBuffer(RenderLayer.getGuiTextured(Identifier.of("astrix", "textures/fx/" + name + ".png")));
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < 4; i++) {
+                int k = pass == 0 ? i : 3 - i;
+                out.vertex(m, (float) (p[k].x - camera.x), (float) (p[k].y - camera.y), (float) (p[k].z - camera.z))
+                        .texture(u[k], v[k]).color(color);
+            }
+        }
+    }
+
+    private static int colour(String key) {
+        Config.use(key);
+        return Config.accent() & 0xFFFFFF;
     }
 
     private static void render(WorldRenderContext ctx) {
@@ -193,29 +228,33 @@ public final class WorldFx {
         // Water is already on screen here; without depth writes glows never cut holes into anything
         buffers.draw();
         RenderSystem.depthMask(false);
-        if (Config.flag("blockOverlay")) block(rgb, time);
-        if (Config.flag("hitbox")) hitboxes(rgb, delta);
+        if (Config.flag("blockOverlay")) block(colour("blockOverlay"), time);
+        if (Config.flag("hitbox")) hitboxes(colour("hitbox"), delta);
         if (Config.flag("targetEsp")) {
-            targetEsp(rgb, delta, time);
+            targetEsp(colour("targetEsp"), delta, time);
             fade = 1f;
         }
-        if (Config.flag("chinaHat") && third) hat(me, rgb, time, delta);
-        if (Config.flag("nimb") && third) nimb(me, rgb, time);
-        if (Config.flag("jumpCircle")) jumpCircles(rgb);
-        if (Config.flag("trails")) trails(rgb);
-        if (Config.flag("hitBubble")) bubble(rgb);
-        if (Config.flag("particles")) particles(rgb, time);
-        if (Config.flag("puddles")) puddles(time);
+        if (Config.flag("chinaHat") && third) hat(me, colour("chinaHat"), time, delta);
+        if (Config.flag("nimb") && third) nimb(me, colour("nimb"), time);
+        if (Config.flag("jumpCircle")) jumpCircles(colour("jumpCircle"));
+        if (Config.flag("trails")) trails(colour("trails"));
+        if (Config.flag("hitBubble")) bubble(colour("hitBubble"));
+        if (Config.flag("particles")) particles(colour("particles"), time);
+        if (Config.flag("puddles")) {
+            Config.use("puddles");
+            puddles(time);
+        }
         if (Config.flag("snowGround")) snow();
         if (Config.flag("footprints")) footprints();
-        if (Config.flag("weather")) weather(rgb, time);
+        if (Config.flag("weather")) weather(colour("weather"), time);
         buffers.draw();
         RenderSystem.depthMask(true);
+        Config.use(null);
     }
 
     // ---- primitives (world coordinates) ----
 
-    private static void quad(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
+    static void quad(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
         quads = buffers.getBuffer(RenderLayer.getDebugQuads());
         vertex(a, ca);
         vertex(b, cb);
@@ -223,18 +262,18 @@ public final class WorldFx {
         vertex(d, cd);
     }
 
-    private static void vertex(Vec3d p, int color) {
+    static void vertex(Vec3d p, int color) {
         if (fade < 1f) color = (int) ((color >>> 24) * fade) << 24 | (color & 0xFFFFFF);
         quads.vertex(m, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z)).color(color);
     }
 
-    private static void line(Vec3d a, Vec3d b, float width, int color) {
+    static void line(Vec3d a, Vec3d b, float width, int color) {
         Vec3d direction = b.subtract(a);
         Vec3d side = direction.crossProduct(camera.subtract(a)).normalize().multiply(width / 2);
         quad(a.add(side), color, b.add(side), color, b.subtract(side), color, a.subtract(side), color);
     }
 
-    private static Vec3d around(Vec3d center, double angle, double radius) {
+    static Vec3d around(Vec3d center, double angle, double radius) {
         return center.add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
     }
 
@@ -247,7 +286,7 @@ public final class WorldFx {
     }
 
     /** Glow or star facing the camera. Built from smooth geometry, so it stays sharp at any resolution. */
-    private static void sprite(String name, Vec3d pos, float size, int color) {
+    static void sprite(String name, Vec3d pos, float size, int color) {
         int rgb = color & 0xFFFFFF;
         float a = (color >>> 24) / 255f;
         if (name.equals("glow")) {
@@ -280,7 +319,7 @@ public final class WorldFx {
         }
     }
 
-    private static int alpha(float a, int rgb) {
+    static int alpha(float a, int rgb) {
         return ((int) (Math.max(0, Math.min(1, a)) * 255) << 24) | rgb;
     }
 
@@ -442,7 +481,7 @@ public final class WorldFx {
     private static float shown, fade = 1f;
 
     /** Additive quad, visible from both sides: this is what makes the glow. */
-    private static void glow(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
+    static void glow(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
         quads = buffers.getBuffer(RenderLayer.getLightning());
         vertex(a, ca);
         vertex(b, cb);
@@ -455,7 +494,7 @@ public final class WorldFx {
     }
 
     /** Bright core with a soft halo on both sides. */
-    private static void beam(Vec3d a, Vec3d b, float width, int rgb, float strength) {
+    static void beam(Vec3d a, Vec3d b, float width, int rgb, float strength) {
         beam(a, b, width, width, rgb, strength, strength);
     }
 
@@ -471,10 +510,62 @@ public final class WorldFx {
         }
     }
 
-    private static void circle(Vec3d c, double r, float width, int rgb, float strength, int parts) {
-        int n = Math.max(parts, 96);
+    /** Seamless flat band between two radii; neighbours share their edges, so nothing overlaps. */
+    private static void band(Vec3d c, double r0, double r1, int c0, int c1) {
+        int n = 180;
         for (int i = 0; i < n; i++) {
-            beam(around(c, Math.PI * 2 * i / n, r), around(c, Math.PI * 2 * (i + 1) / n, r), width, rgb, strength);
+            double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
+            glow(around(c, a, r0), c0, around(c, b, r0), c0, around(c, b, r1), c1, around(c, a, r1), c1);
+        }
+    }
+
+    /** A smooth glowing circle: white-hot core and soft light on both sides. */
+    private static void circle(Vec3d c, double r, float width, int rgb, float strength, int parts) {
+        double core = width * 0.45, soft = width * 3.5;
+        int hot = alpha(strength * 0.55f, 0xFFFFFF);
+        band(c, r - core, r, alpha(strength * 0.75f, rgb), hot);
+        band(c, r, r + core, hot, alpha(strength * 0.75f, rgb));
+        band(c, Math.max(0, r - soft), r - core, rgb, alpha(strength * 0.5f, rgb));
+        band(c, r + core, r + soft, alpha(strength * 0.5f, rgb), rgb);
+    }
+
+    /** Tapered strip through the points, joined without seams. */
+    private static void tail(Vec3d[] p, float width, int rgb, float strength) {
+        Vec3d[] side = new Vec3d[p.length];
+        for (int i = 0; i < p.length; i++) {
+            Vec3d along = p[Math.min(p.length - 1, i + 1)].subtract(p[Math.max(0, i - 1)]);
+            side[i] = along.crossProduct(camera.subtract(p[i])).normalize().multiply(width * (1 - i / (double) p.length));
+        }
+        for (int i = 0; i + 1 < p.length; i++) {
+            float fa = 1 - i / (float) (p.length - 1), fb = 1 - (i + 1) / (float) (p.length - 1);
+            int ca = alpha(strength * fa, rgb), cb = alpha(strength * fb, rgb);
+            glow(p[i], ca, p[i + 1], cb, p[i + 1].add(side[i + 1]), rgb, p[i].add(side[i]), rgb);
+            glow(p[i], ca, p[i + 1], cb, p[i + 1].subtract(side[i + 1]), rgb, p[i].subtract(side[i]), rgb);
+        }
+    }
+
+    private static void comet(Vec3d[] p, float size, int rgb, float strength) {
+        tail(p, size * 0.6f, rgb, strength * 0.85f);
+        sprite("glow", p[0], size * 2.6f, alpha(strength, rgb));
+        disc(p[0], size * 0.5, alpha(strength, 0xFFFFFF), alpha(strength * 0.3f, rgb));
+    }
+
+    /** Cheap four-ray star, so thousands of them stay fast. */
+    private static void twinkle(Vec3d p, float size, int color) {
+        int rgb = color & 0xFFFFFF;
+        glow(facing(p, 0, size), rgb, facing(p, Math.PI / 2, size * 0.13), color, facing(p, Math.PI, size), rgb,
+                facing(p, -Math.PI / 2, size * 0.13), color);
+        glow(facing(p, Math.PI / 2, size), rgb, facing(p, Math.PI, size * 0.13), color, facing(p, -Math.PI / 2, size), rgb,
+                facing(p, 0, size * 0.13), color);
+    }
+
+    /** Real five-pointed star with a soft light around it. */
+    private static void fiveStar(Vec3d p, float size, double turn, int rgb, float a) {
+        halo(p, 0, size * 1.7, alpha(a * 0.35f, rgb), rgb);
+        for (int i = 0; i < 5; i++) {
+            double t = turn + i * Math.PI * 2 / 5 + Math.PI / 2;
+            Vec3d tip = facing(p, t, size), l = facing(p, t - Math.PI / 5, size * 0.42), r = facing(p, t + Math.PI / 5, size * 0.42);
+            quad(p, alpha(a, 0xFFFFFF), l, alpha(a, rgb), tip, alpha(a, rgb), r, alpha(a, rgb));
         }
     }
 
@@ -713,35 +804,66 @@ public final class WorldFx {
         for (Mark j : jumps) {
             double t = Math.min(1, (System.currentTimeMillis() - j.time) / life);
             double r = max * (1 - Math.pow(1 - t, 3));
-            float fade = (float) (1 - t);
+            float fade = (float) Math.min(1, (1 - t) * 1.6);
             Vec3d c = j.pos.add(0, 0.03, 0);
-            // Soft additive wave under every style
-            for (int i = 0; i < 96; i++) {
-                double a = Math.PI * 2 * i / 96, b = Math.PI * 2 * (i + 1) / 96;
-                glow(around(c, a, r), alpha(fade * 0.5f, rgb), around(c, b, r), alpha(fade * 0.5f, rgb),
-                        around(c, b, r * 0.5), rgb, around(c, a, r * 0.5), rgb);
-            }
-            if (style == 3) {
-                for (int i = 0; i < 16; i++) sprite("star", around(c, i * Math.PI / 8 + t * 2, r), 0.18f * fade + 0.03f, alpha(fade, rgb));
-                circle(c, r, 0.014f, rgb, fade, 48);
-            } else if (style == 4) {
-                circle(c, r, 0.04f, rgb, fade, 56);
-                circle(c.add(0, 0.25 * t, 0), r * 0.85, 0.02f, rgb, fade * 0.7f, 56);
-                circle(c.add(0, 0.5 * t, 0), r * 0.7, 0.012f, rgb, fade * 0.4f, 56);
-            } else if (style == 5) {
-                circle(c, r, 0.025f, rgb, fade, 56);
-                ground("textures/logo.png", c.add(0, 0.01, 0), r * 0.75, t * 3, alpha(fade, rgb));
-            } else if (style == 6) {
-                for (int arm = 0; arm < 5; arm++) {
-                    for (int i = 0; i < 14; i++) {
-                        double a = arm * Math.PI * 2 / 5 + i * 0.16 + t * 5;
-                        beam(around(c, a, r * i / 14.0), around(c, a + 0.16, r * (i + 1) / 14.0), 0.016f, rgb, fade * i / 14f);
+            band(c, r * 0.35, r, rgb, alpha(fade * (style == 2 ? 0.65f : 0.22f), rgb));
+            switch (style) {
+                case 1 -> {
+                    circle(c, r, 0.03f, rgb, fade, 0);
+                    circle(c, r * 0.68, 0.018f, rgb, fade * 0.8f, 0);
+                }
+                case 2 -> band(c, r, r * 1.08, alpha(fade * 0.65f, rgb), rgb);
+                case 3 -> {
+                    circle(c, r, 0.012f, rgb, fade, 0);
+                    for (int i = 0; i < 12; i++) {
+                        fiveStar(around(c, i * Math.PI / 6 + t * 2, r).add(0, 0.12 + t * 0.4, 0), 0.11f * fade + 0.02f,
+                                t * 6 + i, rgb, fade);
                     }
                 }
-                circle(c, r, 0.02f, rgb, fade, 48);
-            } else if (style != 2) {
-                circle(c, r, 0.03f, rgb, fade, 56);
-                if (style == 1) circle(c, r * 0.65, 0.018f, 0xFFFFFF, fade * 0.8f, 48);
+                case 4 -> {
+                    circle(c, r, 0.04f, rgb, fade, 0);
+                    circle(c.add(0, 0.25 * t, 0), r * 0.85, 0.02f, rgb, fade * 0.7f, 0);
+                    circle(c.add(0, 0.5 * t, 0), r * 0.7, 0.012f, rgb, fade * 0.4f, 0);
+                }
+                case 5 -> {
+                    circle(c, r, 0.022f, rgb, fade, 0);
+                    ground("textures/logo.png", c.add(0, 0.01, 0), r * 0.75, t * 3, alpha(fade, rgb));
+                }
+                case 6 -> {
+                    for (int arm = 0; arm < 6; arm++) {
+                        Vec3d[] p = new Vec3d[30];
+                        for (int i = 0; i < p.length; i++) {
+                            double k = 1 - i / (double) (p.length - 1);
+                            p[i] = around(c.add(0, 0.02, 0), arm * Math.PI / 3 + k * 2.6 + t * 5, r * k);
+                        }
+                        tail(p, 0.09f, rgb, fade);
+                    }
+                    circle(c, r, 0.02f, rgb, fade, 0);
+                }
+                case 7 -> {
+                    ground("textures/fx/runes.png", c, r, t * 1.6, alpha(fade, rgb));
+                    ground("textures/fx/runes.png", c.add(0, 0.012 + t * 0.35, 0), r * 0.55, -t * 2.5, alpha(fade * 0.7f, rgb));
+                }
+                case 8 -> {
+                    ground("textures/fx/mandala.png", c, r, t * 1.2, alpha(fade, rgb));
+                    ground("textures/fx/mandala.png", c.add(0, 0.006, 0), r * 0.6, -t * 2, alpha(fade * 0.8f, 0xFFFFFF));
+                }
+                case 9 -> {
+                    for (int k = 0; k < 4; k++) {
+                        double phase = t * 1.6 - k * 0.18;
+                        if (phase > 0 && phase < 1) circle(c, max * phase, 0.022f, rgb, (float) (1 - phase), 0);
+                    }
+                }
+                case 10 -> {
+                    for (int ring = 0; ring < 3; ring++) {
+                        double size = r * (1 - ring * 0.27), spin = t * (ring % 2 == 0 ? 2 : -2);
+                        for (int i = 0; i < 6; i++) {
+                            Vec3d from = around(c, spin + i * Math.PI / 3, size), to = around(c, spin + (i + 1) * Math.PI / 3, size);
+                            beam(from, to, 0.016f, rgb, fade);
+                        }
+                    }
+                }
+                default -> circle(c, r, 0.035f, rgb, fade, 0);
             }
         }
     }
@@ -760,24 +882,105 @@ public final class WorldFx {
         }
     }
 
+    /** Where the player was "lag" ticks ago, smoothly interpolated. */
+    private static Vec3d past(Vec3d[] path, double lag) {
+        int i = (int) Math.max(0, Math.min(path.length - 2, lag));
+        return path[i].lerp(path[i + 1], Math.max(0, Math.min(1, lag - i)));
+    }
+
+    /** Comets, butterflies and swords that fly after the player, also while standing. */
+    private static void followers(int rgb, int style) {
+        if (history.size() < 2) return;
+        float delta = mc.getRenderTickCounter().getTickDelta(false);
+        Vec3d[] path = new Vec3d[history.size() + 1];
+        path[0] = mc.player.getLerpedPos(delta);
+        int n = 1;
+        for (Vec3d p : history) path[n++] = p;
+        int count = 2 + Math.round(Features.value("trails", 4) * (style == 6 ? 8 : 12));
+        float scale = 0.6f + Features.value("trails", 0) * 0.9f;
+        double height = 0.4 + Features.value("trails", 2) * 1.4;
+        double time = System.currentTimeMillis() % 1000000 / 1000.0;
+        double yaw = Math.toRadians(mc.player.getYaw(delta));
+        Vec3d back = new Vec3d(Math.sin(yaw), 0, -Math.cos(yaw)), side = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
+        for (int i = 0; i < count; i++) {
+            float[] s = SEEDS[200 + i];
+            if (style == 2) {
+                Vec3d[] p = new Vec3d[18];
+                for (int k = 0; k < p.length; k++) {
+                    double then = time - k * 0.035;
+                    double a = then * (2.2 + s[0] * 1.4) + i * 2.4;
+                    Vec3d at = past(path, 3 + i * 2.5 + k * 0.5);
+                    p[k] = at.add(back.multiply(0.5)).add(Math.cos(a) * (0.5 + s[1] * 0.5),
+                            height + Math.sin(a * 1.3 + i) * 0.45, Math.sin(a) * (0.5 + s[1] * 0.5));
+                }
+                comet(p, 0.11f * scale, rgb, 1f);
+                continue;
+            }
+            int column = i % 3 - 1, row = i / 3;
+            Vec3d base = past(path, 3 + row * 4)
+                    .add(back.multiply(0.9 + row * 0.35)).add(side.multiply(column * 0.75 + (s[0] - 0.5) * 0.4));
+            if (style == 5) {
+                Vec3d at = base.add(Math.sin(time * 1.3 + s[1] * 9) * 0.3, height + Math.sin(time * 2.1 + s[2] * 9) * 0.35,
+                        Math.cos(time * 1.1 + s[3] * 9) * 0.3);
+                butterfly(at, 0.17f * scale, yaw + Math.sin(time * 0.9 + i) * 0.6, time * 14 + s[0] * 9, rgb);
+            } else {
+                Vec3d at = base.add(0, height + 0.25 + Math.sin(time * 2 + i * 1.7) * 0.12, 0);
+                sword(at, 0.75f * scale, column * 0.22 + Math.sin(time * 1.5 + i) * 0.08, rgb);
+            }
+        }
+    }
+
+    private static void butterfly(Vec3d at, float size, double yaw, double beat, int rgb) {
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.15, Math.cos(yaw)), side = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
+        double flap = 0.25 + Math.sin(beat) * 0.95;
+        for (int s = -1; s <= 1; s += 2) {
+            Vec3d out = side.multiply(s * Math.cos(flap) * size).add(0, Math.sin(flap) * size, 0);
+            Vec3d front = at.add(forward.multiply(size)), rear = at.add(forward.multiply(-size));
+            textured("butterfly", new Vec3d[]{front, front.add(out), rear.add(out), rear},
+                    new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha(1f, rgb));
+        }
+        line(at.add(forward.multiply(size * 0.55)), at.add(forward.multiply(-size * 0.6)), size * 0.12f, 0xFF17131F);
+        sprite("glow", at, size * 1.8f, alpha(0.25f, rgb));
+    }
+
+    /** A sword hanging point down, turned towards the camera. */
+    private static void sword(Vec3d at, float length, double tilt, int rgb) {
+        Vec3d flat = new Vec3d(right.x, 0, right.z).normalize();
+        Vec3d along = new Vec3d(0, Math.cos(tilt), 0).add(flat.multiply(Math.sin(tilt)));
+        Vec3d across = flat.multiply(Math.cos(tilt)).add(0, -Math.sin(tilt), 0).multiply(length / 8);
+        Vec3d top = at.add(along.multiply(length / 2)), bottom = at.add(along.multiply(-length / 2));
+        int r = 255 - (255 - (rgb >> 16 & 255)) / 3, g = 255 - (255 - (rgb >> 8 & 255)) / 3, b = 255 - (255 - (rgb & 255)) / 3;
+        textured("sword", new Vec3d[]{top.subtract(across), top.add(across), bottom.add(across), bottom.subtract(across)},
+                new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, 0xFF000000 | r << 16 | g << 8 | b);
+        sprite("glow", at, length * 0.55f, alpha(0.28f, rgb));
+    }
+
     private static void trails(int rgb) {
+        int style = Features.style("trails");
+        if (style == 2 || style == 5 || style == 6) {
+            followers(rgb, style);
+            return;
+        }
         if (mc.options.getPerspective().isFirstPerson() && trail.size() < 2) return;
         double width = 0.05 + Features.value("trails", 0) * 0.7;
         long life = (long) (250 + Features.value("trails", 1) * 2000);
         double height = Features.value("trails", 2) * 1.6;
         float soft = Features.value("trails", 3);
-        int style = Features.style("trails");
         long now = System.currentTimeMillis();
-        if (style >= 1 && style <= 3) {
+        if (style == 1 || style == 3) {
             float shine = Features.value("trails", 5);
             for (Star s : stars) {
                 float age = Math.min(1, (now - s.time) / (life * 2f));
                 float fade = Math.min(1, age * 8) * (1 - age);
-                float twinkle = 0.7f + 0.3f * (float) Math.sin(now / 90.0 + s.seed * 30);
-                float size = (float) (0.06 + width * 0.08) * (0.6f + s.seed * 0.8f) * (style == 2 ? 1.6f : 1f);
+                float size = (float) (0.06 + width * 0.08) * (0.6f + s.seed * 0.8f);
                 Vec3d at = s.pos.add(0, age * 0.15, 0);
-                if (shine > 0.05f) sprite("glow", at, size * 2.5f * twinkle, alpha(fade * shine * 0.7f, rgb));
-                sprite(style == 3 ? "glow" : "star", at, size * twinkle, alpha(fade, s.seed > 0.75f ? 0xFFFFFF : rgb));
+                if (style == 1) {
+                    fiveStar(at, size * 1.5f, now / 500.0 + s.seed * 9, rgb, fade);
+                } else {
+                    // Crisp round dots without rays
+                    disc(at, size * 0.55, alpha(fade, s.seed > 0.75f ? 0xFFFFFF : rgb), alpha(fade, rgb));
+                    halo(at, size * 0.55, size * (0.8 + shine * 1.6), alpha(fade * shine * 0.6f, rgb), rgb);
+                }
             }
             return;
         }
@@ -829,7 +1032,7 @@ public final class WorldFx {
         }
     }
 
-    private static Vec3d facing(Vec3d c, double angle, double radius) {
+    static Vec3d facing(Vec3d c, double angle, double radius) {
         double x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
         return c.add(right.x * x + up.x * y, right.y * x + up.y * y, right.z * x + up.z * y);
     }
@@ -839,17 +1042,72 @@ public final class WorldFx {
     }
 
     private static void particles(int rgb, double time) {
-        int count = 20 + (int) (Features.value("particles", 0) * 400);
+        int count = 20 + (int) (Features.value("particles", 0) * 1400);
         float size = 0.02f + Features.value("particles", 1) * 0.12f;
         int style = Features.style("particles");
         for (int i = 0; i < count; i++) {
             float[] s = SEEDS[i];
-            double x = wrap(s[0] * 24 + Math.sin(time * 0.3 + s[3] * 9), camera.x, 24);
-            double y = wrap(s[1] * 12 + time * (style == 2 ? 0.4 : 0.08), camera.y, 12);
-            double z = wrap(s[2] * 24 + Math.cos(time * 0.25 + s[3] * 7), camera.z, 24);
-            float twinkle = 0.5f + 0.5f * (float) Math.sin(time * 2 + s[3] * 20);
-            sprite(style == 1 ? "star" : "glow", new Vec3d(x, y, z), style == 2 ? size * 1.5f : size,
-                    alpha(style == 2 ? 0.35f : twinkle, rgb));
+            double x = wrap(s[0] * 32 + Math.sin(time * 0.3 + s[3] * 9), camera.x, 32);
+            double y = wrap(s[1] * 16 + time * (style == 2 ? 0.4 : 0.08), camera.y, 16);
+            double z = wrap(s[2] * 32 + Math.cos(time * 0.25 + s[3] * 7), camera.z, 32);
+            float blink = 0.5f + 0.5f * (float) Math.sin(time * 2 + s[3] * 20);
+            Vec3d p = new Vec3d(x, y, z);
+            if (style == 1) twinkle(p, size * 1.4f, alpha(blink, rgb));
+            else {
+                float a = style == 2 ? 0.35f : blink;
+                disc(p, size * (style == 2 ? 0.7 : 0.3), alpha(a, rgb), alpha(a * 0.5f, rgb));
+                halo(p, size * (style == 2 ? 0.7 : 0.3), size * (style == 2 ? 0.9 : 1.0), alpha(a * 0.4f, rgb), rgb);
+            }
+        }
+        // Extra stars, spread wide around the player
+        int sky = (int) (Features.value("particles", 2) * 3000);
+        for (int i = 0; i < sky; i++) {
+            float[] s = SEEDS[3999 - i];
+            Vec3d p = new Vec3d(wrap(s[0] * 60, camera.x, 60), wrap(s[1] * 34, camera.y + 6, 34), wrap(s[2] * 60, camera.z, 60));
+            if (p.squaredDistanceTo(camera) < 9) continue;
+            float blink = 0.45f + 0.55f * (float) Math.abs(Math.sin(time * (0.6 + s[3]) + s[0] * 40));
+            twinkle(p, 0.04f + s[3] * s[3] * 0.13f, alpha(blink, s[3] > 0.7f ? rgb : 0xFFFFFF));
+        }
+        comets(rgb, time, size);
+    }
+
+    private static void comets(int rgb, double time, float size) {
+        int count = (int) (Features.value("particles", 3) * 80);
+        double speed = 0.3 + Features.value("particles", 4) * 1.6;
+        int kind = Features.style("comet");
+        Vec3d me = mc.player.getLerpedPos(mc.getRenderTickCounter().getTickDelta(false)).add(0, 1, 0);
+        float head = 0.05f + size * 0.7f;
+        for (int i = 0; i < count; i++) {
+            float[] s = SEEDS[1600 + i];
+            int type = kind == 0 ? i % 4 : kind - 1;
+            Vec3d[] p = new Vec3d[18];
+            float strength = 1f;
+            double phase = (time * speed * (0.12 + s[3] * 0.1) + s[0]) % 1;
+            for (int k = 0; k < p.length; k++) {
+                double lag = k * 0.04;
+                if (type == 0) {
+                    // Drifting points with a short tail
+                    double t = (time - lag) * speed + s[0] * 40;
+                    p[k] = new Vec3d(wrap(s[1] * 24 + Math.sin(t * 0.7) * 1.6, camera.x, 24),
+                            me.y + s[2] * 5 - 1 + Math.sin(t * 1.1 + i) * 0.8,
+                            wrap(s[3] * 24 + Math.cos(t * 0.6) * 1.6, camera.z, 24));
+                } else if (type == 1) {
+                    // Passing by in a straight line
+                    double angle = s[1] * Math.PI * 2, miss = (s[2] - 0.5) * 16, f = (phase - k * 0.006) * 40 - 20;
+                    p[k] = me.add(Math.cos(angle) * f - Math.sin(angle) * miss, s[3] * 7 - 1,
+                            Math.sin(angle) * f + Math.cos(angle) * miss);
+                } else if (type == 2) {
+                    // Circling around the player on tilted orbits
+                    double a = (time - lag) * speed * (1.2 + s[1]) + s[0] * 7, radius = 1.6 + s[2] * 3;
+                    p[k] = me.add(Math.cos(a) * radius, Math.sin(a + s[3] * 6) * radius * (s[3] - 0.5), Math.sin(a) * radius);
+                } else {
+                    // Falling from the sky
+                    double f = phase - k * 0.008;
+                    p[k] = me.add((s[1] - 0.5) * 36 + f * 10, 18 - f * 22, (s[2] - 0.5) * 36 + f * 5);
+                }
+            }
+            if (type == 1 || type == 3) strength = (float) Math.min(1, Math.sin(Math.PI * phase) * 3);
+            comet(p, head * (type == 0 ? 0.6f : 1f), i % 3 == 0 ? 0xFFFFFF : rgb, strength);
         }
     }
 

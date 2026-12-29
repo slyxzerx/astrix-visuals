@@ -62,7 +62,9 @@ public final class Sky {
     }
 
     private static void aurora(VertexConsumer out, Matrix4f m, double time) {
+        Config.use("sky");
         int accent = Config.accent() & 0xFFFFFF;
+        Config.use(null);
         float d = distance * 0.9f;
         for (int band = 0; band < 3; band++) {
             int color = band == 1 ? accent : band == 0 ? 0x30FF9A : 0x30C8FF;

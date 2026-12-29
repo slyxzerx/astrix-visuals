@@ -32,11 +32,10 @@ public final class Hud {
         for (int i = 0; i < Config.COUNT; i++) if (i != Config.HOTBAR) BOUNDS[i][2] = 0;
         if (!Config.hud || player == null || mc.options.hudHidden || mc.getDebugHud().shouldShowDebugHud()) return;
         animate();
-        int accent = Config.accent();
         boolean editing = mc.currentScreen instanceof ChatScreen;
-        extraPanels(c, mc, player, accent, editing);
+        extraPanels(c, mc, player, editing);
 
-        if (show(Config.BRAND)) brand(c, mc, player, accent, editing);
+        if (show(Config.BRAND)) brand(c, mc, player, editing);
 
         if (show(Config.COORDS)) {
             double dx = player.getX() - player.prevX;
@@ -46,13 +45,13 @@ public final class Hud {
             int cw = Draw.width(coords);
             open(c, Config.COORDS, cw + Draw.width(speed) + 28, 20);
             Draw.text(c, coords, 8, 5, Draw.WHITE);
-            Draw.text(c, speed, 20 + cw, 5, accent);
+            Draw.text(c, speed, 20 + cw, 5, Config.accent());
             Draw.end(c);
         }
 
         if (show(Config.KEYS)) {
             open(c, Config.KEYS, 140, 46);
-            Draw.text(c, "Горячие клавиши", 8, 6, accent);
+            Draw.text(c, "Горячие клавиши", 8, 6, Config.accent());
             row(c, 19, "HUD", "Y");
             row(c, 31, "Меню", "RSHIFT");
             Draw.end(c);
@@ -73,7 +72,7 @@ public final class Hud {
             if (rows.isEmpty() && editing) rows.add(new String[]{"Пример эффекта", "1:00"});
             if (!rows.isEmpty()) {
                 open(c, Config.EFFECTS, 150, 22 + rows.size() * 18);
-                Draw.text(c, "Potions", 8, 6, accent);
+                Draw.text(c, "Potions", 8, 6, Config.accent());
                 for (int i = 0; i < rows.size(); i++) {
                     int y = 19 + i * 18;
                     Draw.round(c, 6, y, 16, 16, 5, 0x22FFFFFF);
@@ -91,24 +90,24 @@ public final class Hud {
         if (show(Config.SPOTIFY) && (Spotify.running || editing)) {
             open(c, Config.SPOTIFY, 190, 68);
             Draw.round(c, 6, 6, 42, 42, 8, 0x33FFFFFF);
-            if (Spotify.art.isEmpty()) Draw.text(c, "♪", 24, 22, accent);
+            if (Spotify.art.isEmpty()) Draw.text(c, "♪", 24, 22, Config.accent());
             else Images.art(c, Spotify.art, 7, 7, 40, Config.size[Config.SPOTIFY]);
             String song = Spotify.song.isEmpty() ? "Включите музыку" : Spotify.song;
             Draw.text(c, Draw.fit(song, 106), 54, 8, Draw.WHITE);
             for (int i = 0; i < 6; i++) {
                 double wave = Math.abs(Math.sin(System.currentTimeMillis() / (110.0 + i * 37) + i));
                 float bar = Spotify.playing ? 2 + (float) (wave * 9) : 2;
-                Draw.round(c, 164 + i * 3.5f, 17 - bar, 2.5f, bar, 1, accent);
+                Draw.round(c, 164 + i * 3.5f, 17 - bar, 2.5f, bar, 1, Config.accent());
             }
             for (int i = 0; i < BUTTONS.length; i++) {
                 String label = i == 1 && !Spotify.playing ? "▶" : BUTTONS[i];
                 int bx = 54 + i * 26;
-                Draw.round(c, bx, 24, 22, 22, 11, i == 1 ? accent : 0x2AFFFFFF);
+                Draw.round(c, bx, 24, 22, 22, 11, i == 1 ? Config.accent() : 0x2AFFFFFF);
                 Draw.text(c, label, bx + (22 - Draw.width(label)) / 2, 30, i == 1 ? 0xFF100C24 : Draw.WHITE);
             }
             float done = Spotify.progress();
             Draw.round(c, 8, 54, 174, 3, 1.5f, 0x33FFFFFF);
-            if (done > 0) Draw.round(c, 8, 54, 174 * done, 3, 1.5f, accent);
+            if (done > 0) Draw.round(c, 8, 54, 174 * done, 3, 1.5f, Config.accent());
             Draw.round(c, 8 + 174 * done - 3, 52.5f, 6, 6, 3, Draw.WHITE);
             Draw.text(c, Spotify.clock(done), 8, 58, Draw.MUTED);
             Draw.text(c, Spotify.clock(1f), 182 - Draw.width(Spotify.clock(1f)), 58, Draw.MUTED);
@@ -116,7 +115,7 @@ public final class Hud {
         }
     }
 
-    private static void extraPanels(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, int accent, boolean editing) {
+    private static void extraPanels(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, boolean editing) {
         var inventory = player.getInventory();
 
         if (show(Config.ARMOR)) {
@@ -138,7 +137,7 @@ public final class Hud {
             Draw.end(c);
         }
 
-        if (show(Config.TARGET)) target(c, mc, player, accent, editing);
+        if (show(Config.TARGET)) target(c, mc, player, editing);
 
         if (show(Config.KEYSTROKES)) {
             var o = mc.options;
@@ -149,7 +148,7 @@ public final class Hud {
             key(c, 47, 26, 20, "D", o.rightKey.isPressed());
             key(c, 3, 48, 31, "ЛКМ", o.attackKey.isPressed());
             key(c, 36, 48, 31, "ПКМ", o.useKey.isPressed());
-            Draw.round(c, 3, 70, 64, 8, 3, o.jumpKey.isPressed() ? accent : 0x2AFFFFFF);
+            Draw.round(c, 3, 70, 64, 8, 3, o.jumpKey.isPressed() ? Config.accent() : 0x2AFFFFFF);
             Draw.end(c);
         }
 
@@ -222,7 +221,7 @@ public final class Hud {
 
         if (Config.flag("hitRange") && System.currentTimeMillis() - Combat.hitTime < 1500) {
             String text = String.format(Locale.ROOT, "%.2f м", Combat.range);
-            Draw.text(c, text, c.getScaledWindowWidth() / 2 - Draw.width(text) / 2, c.getScaledWindowHeight() / 2 + 10, accent);
+            Draw.text(c, text, c.getScaledWindowWidth() / 2 - Draw.width(text) / 2, c.getScaledWindowHeight() / 2 + 10, Config.accent());
         }
 
         float threshold = 4f + Features.value("lowHp", 0) * 10f;
@@ -231,8 +230,9 @@ public final class Hud {
             if (Features.style("lowHp") == 1) strength *= 0.55f + 0.45f * (float) Math.sin(System.currentTimeMillis() / 180.0);
             int w = c.getScaledWindowWidth();
             int h = c.getScaledWindowHeight();
+            int rgb = java.awt.Color.HSBtoRGB(Config.hueOf("lowHp"), 0.875f, 1f) & 0xFFFFFF;
             for (int i = 0; i < 24; i++) {
-                int color = ((int) (strength * 90 * (1 - i / 24f)) << 24) | 0xFF2020;
+                int color = ((int) (strength * 90 * (1 - i / 24f)) << 24) | rgb;
                 c.fill(i * 2, 0, i * 2 + 2, h, color);
                 c.fill(w - i * 2 - 2, 0, w - i * 2, h, color);
                 c.fill(48, i * 2, w - 48, i * 2 + 2, color);
@@ -263,7 +263,7 @@ public final class Hud {
         return b[2] > 0 && x >= b[0] && x < b[0] + b[2] && y >= b[1] && y < b[1] + b[3];
     }
 
-    private static void brand(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, int accent, boolean editing) {
+    private static void brand(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, boolean editing) {
         long now = System.currentTimeMillis();
         float passed = Math.min(100, now - brandFrame);
         brandFrame = now;
@@ -295,30 +295,30 @@ public final class Hud {
             Draw.halo(c, 10, 5, 12, 12, 6);
             Images.logo(c, 7, 2, 18, Config.size[Config.BRAND]);
             if (a > 0.05f) {
-                Draw.text(c, "Astrix", 28, 6, faded(accent, a));
+                Draw.text(c, "Astrix", 28, 6, faded(Config.accent(), a));
                 Draw.text(c, info, 28 + brand + 14, 6, faded(Draw.WHITE, a));
             }
         } else {
             float a = morph * 2f - 1f;
-            if (Spotify.art.isEmpty()) Draw.text(c, "♪", 12, 6, accent);
+            if (Spotify.art.isEmpty()) Draw.text(c, "♪", 12, 6, Config.accent());
             else Images.art(c, Spotify.art, 6, 3, 16, Config.size[Config.BRAND]);
             if (a > 0.05f) Draw.text(c, song, 28, 6, faded(Draw.WHITE, a));
             for (int i = 0; i < 5; i++) {
                 double wave = Math.abs(Math.sin(now / (110.0 + i * 37) + i));
                 float bar = Spotify.playing ? 2 + (float) (wave * 9) : 2;
-                Draw.round(c, w - 25 + i * 3.5f, 11 - bar / 2, 2.5f, bar, 1, accent);
+                Draw.round(c, w - 25 + i * 3.5f, 11 - bar / 2, 2.5f, bar, 1, Config.accent());
             }
             if (expand > 0.85f) {
                 String[] labels = {"«", "−10", Spotify.playing ? "II" : "▶", "+10", "»"};
                 int start = (w - 128) / 2;
                 for (int i = 0; i < 5; i++) {
                     int bx = start + i * 26;
-                    Draw.round(c, bx, 24, 24, 17, 8, i == 2 ? accent : 0x2AFFFFFF);
+                    Draw.round(c, bx, 24, 24, 17, 8, i == 2 ? Config.accent() : 0x2AFFFFFF);
                     Draw.text(c, labels[i], bx + 12 - Draw.width(labels[i]) / 2, 28, i == 2 ? 0xFF100C24 : Draw.WHITE);
                 }
                 float done = Spotify.progress();
                 Draw.round(c, 8, 46, w - 16, 3, 1.5f, 0x33FFFFFF);
-                if (done > 0) Draw.round(c, 8, 46, (w - 16) * done, 3, 1.5f, accent);
+                if (done > 0) Draw.round(c, 8, 46, (w - 16) * done, 3, 1.5f, Config.accent());
                 Draw.text(c, Spotify.clock(done), 8, 52, Draw.MUTED);
                 Draw.text(c, Spotify.clock(1f), w - 8 - Draw.width(Spotify.clock(1f)), 52, Draw.MUTED);
             }
@@ -356,7 +356,7 @@ public final class Hud {
     private static float shownHp, trailHp;
     private static long targetFrame;
 
-    private static void target(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, int accent, boolean editing) {
+    private static void target(DrawContext c, MinecraftClient mc, ClientPlayerEntity player, boolean editing) {
         Entity looked = mc.targetedEntity;
         if (looked == null && System.currentTimeMillis() - Combat.hitTime < 3000) looked = Combat.target;
         LivingEntity target = looked instanceof LivingEntity living && living.isAlive() && !living.isInvisible()
@@ -387,7 +387,7 @@ public final class Hud {
         Draw.text(c, String.format(Locale.ROOT, "%.1f HP", shownHp), 40, 18, Draw.MUTED);
         Draw.round(c, 40, 31, 94, 4, 2, 0x33FFFFFF);
         Draw.round(c, 40, 31, 94 * Math.min(1f, trailHp / max), 4, 2, 0x88FFFFFF);
-        Draw.round(c, 40, 31, 94 * Math.min(1f, shownHp / max), 4, 2, accent);
+        Draw.round(c, 40, 31, 94 * Math.min(1f, shownHp / max), 4, 2, Config.accent());
 
         ItemStack held = target.getMainHandStack();
         if (!held.isEmpty()) {
@@ -416,7 +416,7 @@ public final class Hud {
             for (int i = 0; i < 40; i++) {
                 double a = -Math.PI / 2 + Math.PI * 2 * i / 40;
                 Draw.round(c, cx + (float) Math.cos(a) * 13 - 1, 20 + (float) Math.sin(a) * 13 - 1, 2, 2, 1,
-                        i / 40f < done ? accent : 0x33FFFFFF);
+                        i / 40f < done ? Config.accent() : 0x33FFFFFF);
             }
             c.drawItem(used, cx - 8, 12);
             String left = String.format(Locale.ROOT, "%.1fс", seconds);
@@ -503,6 +503,7 @@ public final class Hud {
     /** Places a panel, draws its blurred background and moves drawing into its own coordinates. */
     private static void open(DrawContext c, int id, int w, int h) {
         float k = Config.size[id];
+        Config.use("p" + id);
         int[] b = BOUNDS[id];
         b[2] = Math.round(w * k);
         b[3] = Math.round(h * k);

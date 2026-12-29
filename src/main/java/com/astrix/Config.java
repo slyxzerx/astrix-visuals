@@ -50,8 +50,20 @@ public final class Config {
         return FabricLoader.getInstance().getConfigDir();
     }
 
+    /** Colour of the panel or feature being drawn; below zero means the menu colour. */
+    private static float tint = -1f;
+
+    /** Every panel and feature has its own colour; null goes back to the menu colour. */
+    public static void use(String key) {
+        tint = key == null ? -1f : hueOf(key);
+    }
+
+    public static float hueOf(String key) {
+        return num(key + ".hue", key.equals("enchant") ? num("enchantHue", hue) : key.equals("lowHp") ? 0f : hue);
+    }
+
     public static int accent() {
-        return java.awt.Color.HSBtoRGB(hue, 0.45f, 1.0f) | 0xFF000000;
+        return java.awt.Color.HSBtoRGB(tint >= 0 ? tint : hue, tint >= 0 ? 0.7f : 0.45f, 1.0f) | 0xFF000000;
     }
 
     public static int background(float alpha) {

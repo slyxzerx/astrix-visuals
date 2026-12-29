@@ -16,6 +16,8 @@ public final class Combat {
     public static Vec3d hitAt;
     public static int hits, combo;
     public static float range;
+    /** Everything you hit lately, so kill effects know which deaths are yours. */
+    public static final java.util.Map<Entity, Long> struck = new java.util.WeakHashMap<>();
 
     public static void register() {
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
@@ -25,6 +27,7 @@ public final class Combat {
                 hits++;
                 hitTime = now;
                 target = entity;
+                struck.put(entity, now);
                 range = (float) Math.sqrt(entity.getBoundingBox().squaredMagnitude(player.getEyePos()));
                 hitAt = entity.getPos().add(0, entity.getHeight() * 0.6, 0);
                 sound();
