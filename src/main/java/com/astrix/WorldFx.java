@@ -1179,6 +1179,8 @@ public final class WorldFx {
     }
 
     private static void trails(int rgb) {
+        // Hidden in first person, seen with F5
+        if (mc.options.getPerspective().isFirstPerson()) return;
         int style = Features.style("trails");
         if (style == 5) {
             butterflies(rgb);

@@ -34,8 +34,11 @@ public final class Sky {
         double time = System.currentTimeMillis() / 1000.0;
 
         if (mode >= 8) {
-            dome(context.consumers().getBuffer(layer("space")), m, 0, 0xFF000000);
-            stripes(context.consumers().getBuffer(RenderLayer.getLightning()), m, time, mode == 9);
+            paint(mc, mode == 9);
+            double speed = 0.01 + Features.value("sky", 4) * 0.14;
+            scroll = (float) (System.currentTimeMillis() % 1000000 / 1000.0 * speed % 1);
+            dome(context.consumers().getBuffer(layer("shader")), m, 0, 0xFFFFFFFF);
+            scroll = 0;
             return;
         }
 
@@ -45,7 +48,7 @@ public final class Sky {
 
         if (mode == 2) {
             Vector3f sun = new Vector3f(0.2f, 0.75f, -0.62f).normalize();
-            sprite(context.consumers().getBuffer(layer("sun")), m, sun, 0.2f, 0.95f, 0, 0, 1, 1);
+            sprite(context.consumers().getBuffer(layer("bodies")), m, sun, 0.2f, 0.95f, 2 / 3f, 2 / 3f, 1, 1);
             Vector3f side = new Vector3f(sun).cross(0, 1, 0).normalize();
             Vector3f up = new Vector3f(side).cross(sun).normalize();
             float[] radius = {0.014f, 0.022f, 0.025f, 0.018f, 0.052f, 0.06f, 0.032f, 0.03f};
@@ -55,7 +58,9 @@ public final class Sky {
                 Vector3f p = new Vector3f(sun)
                         .add(new Vector3f(side).mul((float) Math.cos(angle) * orbit))
                         .add(new Vector3f(up).mul((float) Math.sin(angle) * orbit * 0.45f)).normalize();
-                sprite(context.consumers().getBuffer(layer("planet" + i)), m, p, radius[i], 0.93f - i * 0.002f, 0, 0, 1, 1);
+                // All planets and the sun share one picture, three in a row
+                float pu = i % 3 / 3f, pv = i / 3 / 3f;
+                sprite(context.consumers().getBuffer(layer("bodies")), m, p, radius[i], 0.93f - i * 0.002f, pu, pv, pu + 1 / 3f, pv + 1 / 3f);
             }
         }
         if (mode == 3) {
@@ -67,52 +72,62 @@ public final class Sky {
         }
     }
 
-    /** Glowing bands that bend and drift over a black sky. */
-    private static void stripes(VertexConsumer out, Matrix4f m, double time, boolean vortex) {
+    private static net.minecraft.client.texture.NativeImageBackedTexture painted;
+    private static String paintedKey = "";
+    private static long paintedAt;
+    private static float scroll;
+
+    /**
+     * Stripes over black, some straight and some bent. The picture repeats from top to bottom,
+     * so it is painted only when a setting changes and then simply slides upwards.
+     */
+    private static void paint(MinecraftClient mc, boolean vortex) {
         int first = Config.colorOf("sky") & 0xFFFFFF;
         int second = Config.text("sky.second.rgb", "").isEmpty() ? 0x30C8FF : Config.colorOf("sky.second") & 0xFFFFFF;
-        double width = 0.006 + Features.value("sky", 1) * 0.09;
-        int count = 4 + (int) (Features.value("sky", 2) * 28);
-        double bend = 0.03 + Features.value("sky", 3) * 0.35;
-        double speed = 0.1 + Features.value("sky", 4) * 1.6;
-        int parts = 120;
+        float thick = Features.value("sky", 1), many = Features.value("sky", 2), bend = Features.value("sky", 3);
+        String key = vortex + " " + first + " " + second + " " + thick + " " + many + " " + bend;
+        long now = System.currentTimeMillis();
+        if (painted != null && (key.equals(paintedKey) || now - paintedAt < 200)) return;
+        paintedKey = key;
+        paintedAt = now;
+        int w = 1024, h = 512;
+        float[] r = new float[w * h], g = new float[w * h], b = new float[w * h];
+        int count = 6 + (int) (many * 30);
+        double width = 1.5 + thick * 16;
         for (int i = 0; i < count; i++) {
-            double phase = i * 2.39996, t = time * speed * (0.6 + i % 5 * 0.12);
             int rgb = i % 2 == 0 ? first : second;
-            double lift = -0.15 + 1.25 * ((i * 0.618034) % 1);
-            Vector3f[] last = null;
-            int lastAlpha = 0;
-            for (int k = 0; k <= parts; k++) {
-                double u = k / (double) parts;
-                double turn, high;
-                if (vortex) {
-                    turn = i * Math.PI * 2 / count + u * (2.5 + bend * 6) + t * 0.15 + Math.sin(u * 9 - t + phase) * bend * 0.5;
-                    high = -0.1 + u * 1.55;
-                } else {
-                    turn = u * Math.PI * 2;
-                    high = lift + Math.sin(turn * (2 + i % 3) + t + phase) * bend + Math.sin(turn * 5 - t * 1.4 + phase) * bend * 0.35;
+            double centre = (i + 0.5 + Math.sin(i * 12.9898) * 0.35) * w / count;
+            double amp = i % 3 == 0 ? 0 : bend * 90 * (0.4 + (i * 0.618034) % 1);
+            for (int y = 0; y < h; y++) {
+                double a = y * Math.PI * 2 / h;
+                double at = centre + amp * Math.sin(a * (1 + i % 2) + i * 2.4) + (vortex ? y * (double) w / h : 0);
+                double light = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(a * (1 + i % 3) + i * 1.7), 2);
+                int reach = (int) (width * 3) + 2;
+                for (int d = -reach; d <= reach; d++) {
+                    int x = (int) Math.floor(at) + d;
+                    double far = (x + 0.5 - at) / width;
+                    double core = Math.exp(-far * far * 5), v = (core + 0.45 * Math.exp(-far * far * 0.7)) * light;
+                    double white = core * core * light * 0.55;
+                    int p = y * w + Math.floorMod(x, w);
+                    r[p] += (float) ((rgb >> 16 & 255) * v + 255 * white);
+                    g[p] += (float) ((rgb >> 8 & 255) * v + 255 * white);
+                    b[p] += (float) ((rgb & 255) * v + 255 * white);
                 }
-                // Three points across: transparent edge, bright core, transparent edge
-                Vector3f[] now = new Vector3f[3];
-                for (int e = 0; e < 3; e++) {
-                    double a = turn + (vortex ? (e - 1) * width : 0), b = high + (vortex ? 0 : (e - 1) * width);
-                    now[e] = new Vector3f((float) (Math.cos(b) * Math.cos(a)), (float) Math.sin(b), (float) (Math.cos(b) * Math.sin(a)))
-                            .mul(distance * 0.9f);
-                }
-                double flow = vortex ? Math.sin(Math.PI * u) : 0.55 + 0.45 * Math.sin(turn * 3 - t * 2 + phase);
-                int alpha = (int) (200 * Math.max(0, Math.min(1, flow)));
-                if (last != null) {
-                    for (int e = 0; e < 2; e++) {
-                        Vector3f[] quad = {last[e], now[e], now[e + 1], last[e + 1]};
-                        int[] shade = {e == 1 ? lastAlpha : 0, e == 1 ? alpha : 0, e == 0 ? alpha : 0, e == 0 ? lastAlpha : 0};
-                        for (int n = 0; n < 4; n++) out.vertex(m, quad[n].x, quad[n].y, quad[n].z).color(shade[n] << 24 | rgb);
-                        for (int n = 3; n >= 0; n--) out.vertex(m, quad[n].x, quad[n].y, quad[n].z).color(shade[n] << 24 | rgb);
-                    }
-                }
-                last = now;
-                lastAlpha = alpha;
             }
         }
+        boolean fresh = painted == null;
+        if (fresh) painted = new net.minecraft.client.texture.NativeImageBackedTexture(new net.minecraft.client.texture.NativeImage(w, h, false));
+        var image = painted.getImage();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = y * w + x;
+                image.setColorArgb(x, y, 0xFF000000 | (int) Math.min(255, r[p]) << 16 | (int) Math.min(255, g[p]) << 8
+                        | (int) Math.min(255, b[p]));
+            }
+        }
+        if (fresh) mc.getTextureManager().registerTexture(Identifier.of("astrix", "textures/sky/shader.png"), painted);
+        painted.setFilter(true, false);
+        painted.upload();
     }
 
     private static void aurora(VertexConsumer out, Matrix4f m, double time) {
@@ -159,7 +174,7 @@ public final class Sky {
         double lon = 2 * Math.PI * at[1] / parts + turn % (2 * Math.PI);
         float d = distance;
         out.vertex(m, (float) (Math.cos(lat) * Math.cos(lon)) * d, (float) Math.sin(lat) * d, (float) (Math.cos(lat) * Math.sin(lon)) * d)
-                .texture(at[1] / (float) parts, at[0] / (float) rings).color(color);
+                .texture(at[1] / (float) parts, at[0] / (float) rings + scroll).color(color);
     }
 
     private static void sprite(VertexConsumer out, Matrix4f m, Vector3f direction, float radius, float depth,

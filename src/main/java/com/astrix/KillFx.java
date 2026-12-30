@@ -748,46 +748,90 @@ public final class KillFx {
                 alpha << 24 | k << 16 | k << 8 | k);
     }
 
-    /** An own-design swordsman in a player model; pose runs 0 stance, 1 dash, 2 finish. */
+    /* Joints in skin pixels: x to the fighter's right, y up, z forward. */
+    private static final double[][] READY = {
+            {0, 12, 0}, {0, 24, 0.5}, {0, 32, 0.8},          // hips, neck, top of head
+            {2.3, 6, 0.8}, {2.6, 0, -1},                     // right knee, foot
+            {-2, 6.1, 1.8}, {-2, 0.2, 2.8},                  // left knee, foot
+            {6, 22.5, 0}, {7, 17, -0.5}, {7.8, 12.3, 1.5},   // right shoulder, elbow, hand
+            {-6, 22.5, 0}, {-7, 17, 0}, {-7, 11.8, 1.8},     // left shoulder, elbow, hand
+            {0.62, -0.55, 0.45}};                            // where the blade points
+    private static final double[][] STRUCK = {
+            {0, 7.5, 0}, {0.3, 19, 2.5}, {0, 26.8, 3.5},
+            {5, 4.5, -4.5}, {8, 0.2, -8.5},
+            {-3, 6.2, 6.2}, {-3, 0.2, 6.5},
+            {6, 17.5, 1.8}, {11, 18.5, 0.5}, {16, 20, -0.5},
+            {-5.5, 17.5, 2.3}, {-7, 12.5, 3}, {-4, 9, 5},
+            {0.72, 0.66, -0.2}};
+
+    /** The fighter with the skin: dash 0 is the ready stance, 1 the finished strike. */
     private static void swordsman(Vec3d feet, Vec3d ahead, Vec3d across, double dash, double sheathe, boolean water, float a) {
         Rig rig = new Rig(feet, across, ahead);
         int skin = water ? 1 : 0, alpha = (int) (255 * a);
-        double run = Math.sin(Math.PI * dash);
-        double crouch = 3.2 * (1 - dash) + 2 * run + 0.6;
-        double lean = 0.55 * (1 - dash) + 0.95 * run + 0.12 * dash;
-        Vec3d hip = new Vec3d(0, 12 - crouch, 0);
-        Vec3d chest = hip.add(0, 12 * Math.cos(lean), 12 * Math.sin(lean));
-        Vec3d neck = chest;
-        // Legs: a deep step in the stance, stretched wide in the dash
-        double front = 0.75 - 0.5 * dash + 0.3 * run, back = -0.75 + 0.45 * dash - 0.45 * run;
-        // Base and outer layer of each part; x+ is the fighter's right
-        Vec3d legFrom = new Vec3d(-2, -12, -2);
-        cube(rig, hip.add(-2, 0, 0), front, 0, legFrom, 4, 12, 4, 16, 48, skin, 0, alpha);
-        cube(rig, hip.add(-2, 0, 0), front, 0, legFrom, 4, 12, 4, 0, 48, skin, 0.25, alpha);
-        cube(rig, hip.add(2, 0, 0), back, 0, legFrom, 4, 12, 4, 0, 16, skin, 0, alpha);
-        cube(rig, hip.add(2, 0, 0), back, 0, legFrom, 4, 12, 4, 0, 32, skin, 0.25, alpha);
-        cube(rig, hip, -lean, 0, new Vec3d(-4, 0, -2), 8, 12, 4, 16, 16, skin, 0.05, alpha);
-        cube(rig, hip, -lean, 0, new Vec3d(-4, 0, -2), 8, 12, 4, 16, 32, skin, 0.3, alpha);
-        cube(rig, neck, -lean * 0.25, 0, new Vec3d(-4, 0, -4), 8, 8, 8, 0, 0, skin, 0, alpha);
-        cube(rig, neck, -lean * 0.25, 0, new Vec3d(-4, 0, -4), 8, 8, 8, 32, 0, skin, 0.5, alpha);
-        // Sword arm sweeps from the hip to straight out in front and past
-        double swing = 0.35 + 1.35 * ease(dash * 1.4) - 0.9 * ease((sheathe) / 1.0);
-        double reach = 0.5 * (1 - dash);
-        Vec3d shoulder = chest.add(-5, -1.5, 0);
-        Vec3d arm = new Vec3d(-2, -10, -2);
-        cube(rig, shoulder, swing, reach, arm, 4, 12, 4, 32, 48, skin, 0, alpha);
-        cube(rig, shoulder, swing, reach, arm, 4, 12, 4, 48, 48, skin, 0.25, alpha);
-        double other = 0.5 * (1 - dash) - 0.7 * run;
-        cube(rig, chest.add(5, -1.5, 0), other, 0.12, arm, 4, 12, 4, 40, 16, skin, 0, alpha);
-        cube(rig, chest.add(5, -1.5, 0), other, 0.12, arm, 4, 12, 4, 40, 32, skin, 0.25, alpha);
-        // Scabbard at the left hip and the blade in the hand
-        tube(rig.at(hip.add(4.5, 1, 4)), rig.at(hip.add(5.5, -2.5, -10)), 0.04, 0.03, water ? 0x0E3040 : 0x1A1D33, a);
-        Vec3d grip = rig.at(shoulder.add(turn(new Vec3d(0, -10, 0), swing, reach)));
-        Vec3d aim = rig.at(shoulder.add(turn(new Vec3d(0, -10, 7), swing + 0.5 - 1.2 * (1 - dash), reach))).subtract(grip).normalize();
+        double k = ease(dash), mid = Math.sin(Math.PI * dash);
+        Vec3d[] j = new Vec3d[READY.length];
+        for (int i = 0; i < j.length; i++) {
+            j[i] = new Vec3d(READY[i][0], READY[i][1], READY[i][2]).lerp(new Vec3d(STRUCK[i][0], STRUCK[i][1], STRUCK[i][2]), k);
+        }
+        // Mid-strike the sword passes in front of the body
+        j[8] = j[8].add(-3 * mid, 0, 6 * mid);
+        j[9] = j[9].add(-8 * mid, 0, 11 * mid);
+        Vec3d hips = j[0], neck = j[1], top = j[2];
+        for (int side = 1; side >= -1; side -= 2) {
+            Vec3d joint = hips.add(2 * side, 0, 0), knee = j[side > 0 ? 3 : 5], foot = j[side > 0 ? 4 : 6];
+            int u = side > 0 ? 0 : 16, v = side > 0 ? 16 : 48, ou = 0, ov = side > 0 ? 32 : 48;
+            bone(rig, joint, knee, 4, 4, u, v, 0, 6, skin, 0, alpha);
+            bone(rig, knee, foot, 4, 4, u, v, 6, 6, skin, 0, alpha);
+            bone(rig, joint, knee, 4, 4, ou, ov, 0, 6, skin, 0.25, alpha);
+            bone(rig, knee, foot, 4, 4, ou, ov, 6, 6, skin, 0.25, alpha);
+        }
+        bone(rig, neck, hips, 8, 4, 16, 16, 0, 12, skin, 0.05, alpha);
+        bone(rig, neck, hips, 8, 4, 16, 32, 0, 12, skin, 0.3, alpha);
+        bone(rig, top, neck, 8, 8, 0, 0, 0, 8, skin, 0, alpha);
+        bone(rig, top, neck, 8, 8, 32, 0, 0, 8, skin, 0.5, alpha);
+        for (int side = 1; side >= -1; side -= 2) {
+            Vec3d shoulder = j[side > 0 ? 7 : 10], elbow = j[side > 0 ? 8 : 11], hand = j[side > 0 ? 9 : 12];
+            int u = side > 0 ? 40 : 32, v = side > 0 ? 16 : 48, ou = side > 0 ? 40 : 48, ov = side > 0 ? 32 : 48;
+            bone(rig, shoulder, elbow, 4, 4, u, v, 0, 6, skin, 0, alpha);
+            bone(rig, elbow, hand, 4, 4, u, v, 6, 6, skin, 0, alpha);
+            bone(rig, shoulder, elbow, 4, 4, ou, ov, 0, 6, skin, 0.25, alpha);
+            bone(rig, elbow, hand, 4, 4, ou, ov, 6, 6, skin, 0.25, alpha);
+        }
+        // Scabbard at the left hip and the long blade in the right hand
+        tube(rig.at(hips.add(-4.5, 1, 4)), rig.at(hips.add(-5.5, -2.5, -10)), 0.04, 0.03, water ? 0x0E3040 : 0x1A1D33, a);
+        Vec3d pointing = j[13].add(-0.6 * mid, 0, 1.2 * mid);
+        Vec3d grip = rig.at(j[9]);
+        Vec3d aim = rig.at(j[9].add(pointing.multiply(10))).subtract(grip).normalize();
         Vec3d wide = aim.crossProduct(new Vec3d(0.3, 1, 0.3)).normalize().multiply(0.13);
-        Vec3d pommel = grip.subtract(aim.multiply(0.22)), tip = grip.add(aim.multiply(1.15));
+        Vec3d pommel = grip.subtract(aim.multiply(0.25)), tip = grip.add(aim.multiply(1.45));
         WorldFx.textured("sword", new Vec3d[]{pommel.subtract(wide), pommel.add(wide), tip.add(wide), tip.subtract(wide)},
                 new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha << 24 | (water ? 0xD8FAFF : 0xE4EEFF));
+    }
+
+    /**
+     * A box of the skin stretched from one joint down to the next. "row" and "rows" pick the
+     * stripe of the limb texture, so that arms and legs can bend at elbow and knee.
+     */
+    private static void bone(Rig rig, Vec3d from, Vec3d to, int w, int d, int u, int v, int row, int rows,
+                             int skin, double grow, int alpha) {
+        Vec3d up = from.subtract(to).normalize();
+        Vec3d z = new Vec3d(0, 0, 1).subtract(up.multiply(up.z));
+        z = z.lengthSquared() < 1.0e-4 ? new Vec3d(0, 1, 0) : z.normalize();
+        Vec3d x = up.crossProduct(z);
+        double length = from.distanceTo(to);
+        Vec3d[] c = new Vec3d[8];
+        for (int i = 0; i < 8; i++) {
+            c[i] = rig.at(to.add(x.multiply(((i & 1) == 0 ? -1 : 1) * (w / 2.0 + grow)))
+                    .add(up.multiply((i & 2) == 0 ? -grow : length + grow))
+                    .add(z.multiply(((i & 4) == 0 ? -1 : 1) * (d / 2.0 + grow))));
+        }
+        int y = v + d + row;
+        face(c[7], c[6], c[4], c[5], u + d, y, w, rows, skin, 1.0, alpha);
+        face(c[2], c[3], c[1], c[0], u + 2 * d + w, y, w, rows, skin, 0.82, alpha);
+        face(c[3], c[7], c[5], c[1], u, y, d, rows, skin, 0.72, alpha);
+        face(c[6], c[2], c[0], c[4], u + d + w, y, d, rows, skin, 0.72, alpha);
+        face(c[3], c[2], c[6], c[7], u + d, v, w, d, skin, 1.0, alpha);
+        face(c[1], c[0], c[4], c[5], u + d + w, v, w, d, skin, 0.55, alpha);
     }
 
     private static void jagged(Vec3d from, Vec3d to, double spread, int rgb, float a, long roll) {

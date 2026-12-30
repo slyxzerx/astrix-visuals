@@ -14,6 +14,7 @@ import net.minecraft.util.Identifier;
 public class MainMenu extends Screen {
     private static final Identifier BACKGROUND = Identifier.of("astrix", "textures/ui/menu_bg.png");
     private static final String[] LABELS = {"Одиночная игра", "Сетевая игра", "Моды", "Аккаунты", "Настройки", "Выход"};
+    private static final String[] ICONS = {"m_play", "m_world", "m_mods", "m_account", "settings", "m_exit"};
     private final float[] hover = new float[LABELS.length];
     private String note = "";
 
@@ -21,11 +22,16 @@ public class MainMenu extends Screen {
         super(Text.literal("Astrix Visuals"));
     }
 
-    /** Picture that covers the whole window without stretching. */
+    static int accent() {
+        return Config.text("mainBg.rgb", "").isEmpty() ? 0x9B4DFF : Config.colorOf("mainBg") & 0xFFFFFF;
+    }
+
+    /** Picture that covers the whole window without stretching, washed with the chosen colour. */
     static void background(DrawContext c, int width, int height) {
         float k = Math.max(width / 1920f, height / 1080f);
         int w = (int) Math.ceil(1920 * k), h = (int) Math.ceil(1080 * k);
         c.drawTexture(RenderLayer::getGuiTextured, BACKGROUND, (width - w) / 2, (height - h) / 2, 0f, 0f, w, h, 1920, 1080, 1920, 1080, -1);
+        if (!Config.text("mainBg.rgb", "").isEmpty()) c.fill(0, 0, width, height, 0x55000000 | accent());
     }
 
     /** Shrinks everything on low windows so the buttons always fit. */
@@ -76,21 +82,29 @@ public class MainMenu extends Screen {
         Draw.end(c);
 
         Draw.begin(c, originX(), originY(), k);
+        int accent = accent();
         for (int i = 0; i < LABELS.length; i++) {
             int[] b = box(i);
             boolean over = mx >= b[0] && mx < b[0] + b[2] && my >= b[1] && my < b[1] + b[3];
             hover[i] += ((over ? 1f : 0f) - hover[i]) * Math.min(1f, delta * 0.5f);
-            int accent = Config.accent() & 0xFFFFFF;
-            Draw.round(c, b[0], b[1], b[2], b[3], 8, (int) (30 + hover[i] * 90) << 24 | accent);
-            Draw.round(c, b[0] + 0.7f, b[1] + 0.7f, b[2] - 1.4f, b[3] - 1.4f, 7.5f, 0xB0141222);
-            if (hover[i] > 0.02f) Draw.round(c, b[0] + 0.7f, b[1] + 0.7f, b[2] - 1.4f, b[3] - 1.4f, 7.5f, (int) (hover[i] * 70) << 24 | accent);
-            Draw.text(c, LABELS[i], b[0] + (b[2] - Draw.width(LABELS[i])) / 2, b[1] + 7, over ? Draw.WHITE : Draw.MUTED);
+            float t = hover[i], r = b[3] / 2f;
+            // Outer glow, thin bright rim, dark glass and a light streak along the top
+            for (int g = 3; g >= 1 && t > 0.02f; g--) {
+                Draw.round(c, b[0] - g, b[1] - g, b[2] + g * 2, b[3] + g * 2, r + g, (int) (t * (48 - g * 12)) << 24 | accent);
+            }
+            Draw.round(c, b[0], b[1], b[2], b[3], r, (int) (55 + t * 160) << 24 | accent);
+            Draw.round(c, b[0] + 0.6f, b[1] + 0.6f, b[2] - 1.2f, b[3] - 1.2f, r - 0.6f, 0xC40D0916);
+            Draw.round(c, b[0] + 0.6f, b[1] + 0.6f, b[2] - 1.2f, b[3] - 1.2f, r - 0.6f, (int) (14 + t * 56) << 24 | accent);
+            Draw.round(c, b[0] + r, b[1] + 1.2f, b[2] - 2 * r, 0.7f, 0, (int) (45 + t * 90) << 24 | 0xFFFFFF);
+            int text = over ? Draw.WHITE : 0xFFC9C3DA;
+            int wide = Draw.width(LABELS[i]) + 18, left = b[0] + (b[2] - wide) / 2;
+            Images.icon(c, ICONS[i], left, b[1] + 5, 12, k, over ? Draw.WHITE : 0xFF000000 | accent);
+            Draw.text(c, LABELS[i], left + 18, b[1] + 7, text);
         }
         Draw.text(c, note, 90 - Draw.width(note) / 2, 240, Draw.MUTED);
         Draw.end(c);
 
-        String creator = "creator: slyxzerx";
-        Draw.text(c, creator, width - Draw.width(creator) - 8, height - 14, Draw.MUTED);
+        Draw.text(c, "creator: slyxzerx", 8, height - 14, Draw.MUTED);
     }
 
     @Override

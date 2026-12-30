@@ -91,6 +91,7 @@ public final class Lang {
         put("Моды", "Mods");
         put("Аккаунты", "Accounts");
         put("Выход", "Quit");
+        put("Цвет главного фона", "Main background color");
         put("Водный мечник", "Water swordsman");
         put("Волна", "Wave");
         put("Волны", "Waves");

@@ -25,11 +25,19 @@ public class AstrixClient implements ClientModInitializer {
         WorldFx.register();
         Combat.register();
         Anim.register();
+        net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (screen instanceof net.minecraft.client.gui.screen.option.OptionsScreen) {
+                net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen).add(
+                        net.minecraft.client.gui.widget.ButtonWidget.builder(net.minecraft.text.Text.literal("Цвет главного фона"),
+                                b -> client.setScreen(new BackgroundScreen(screen))).dimensions(6, h - 26, 130, 20).build());
+            }
+        });
         KeyBinding menu = bind("Astrix: меню", GLFW.GLFW_KEY_RIGHT_SHIFT);
         KeyBinding hud = bind("Astrix: HUD", GLFW.GLFW_KEY_Y);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.currentScreen instanceof net.minecraft.client.gui.screen.TitleScreen) client.setScreen(new MainMenu());
+            FreeLook.tick(client);
             Extras.tick(client);
             Binds.tick(client);
             Fonts.trim();
