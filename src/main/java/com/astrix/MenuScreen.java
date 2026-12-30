@@ -22,14 +22,14 @@ import java.util.Random;
 public class MenuScreen extends Screen {
     private static final int W = 440;
     private static final int H = 276;
-    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends", "Configs"};
-    private static final String[] ICONS = {"visuals", "hud", "utilities", "friends", "configs"};
+    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "World Customizer", "Weather", "Removals", "Friends", "Configs"};
+    private static final String[] ICONS = {"visuals", "hud", "utilities", "", "", "", "friends", "configs"};
     private static final String[] ANIMATIONS = {"Зум", "Слева", "Снизу", "Сборка из частей", "Молния",
             "Чёрная дыра", "Антиматерия", "Глитч", "Без анимации"};
-    private static final int FRIENDS = 3, CONFIGS = 4, SETTINGS = 5, PROFILE = 6;
+    private static final int FRIENDS = 6, CONFIGS = 7, SETTINGS = 8, PROFILE = 9;
     private static final int CELL = 187, HEAD = 29, LIST_TOP = 64, LIST_BOTTOM = 260;
     private static final long started = System.currentTimeMillis();
-    private static boolean animations;
+    private String note = "";
     private static int tab = 0;
     private float scroll, scrollTarget;
     private Features.Feature expanded;
@@ -77,7 +77,7 @@ public class MenuScreen extends Screen {
 
     private List<Features.Feature> rows() {
         String query = search.getText().toLowerCase(Locale.ROOT).trim();
-        int wanted = tab == 0 && animations ? Features.ANIMATIONS : tab;
+        int wanted = tab;
         return Features.ALL.stream()
                 .filter(f -> query.isEmpty() ? f.tab() == wanted : f.name().toLowerCase(Locale.ROOT).contains(query))
                 .toList();
@@ -85,10 +85,6 @@ public class MenuScreen extends Screen {
 
     private boolean listing() {
         return !search.getText().isEmpty() || tab < FRIENDS;
-    }
-
-    private boolean chips() {
-        return tab == 0 && search.getText().isEmpty();
     }
 
     private record Cell(Features.Feature feature, int x, int y, int height) {}
@@ -242,10 +238,8 @@ public class MenuScreen extends Screen {
         c.getMatrices().translate(x, y, 0f);
         Draw.shadow(c, W, H, 12, 0.6f, 18f);
         c.getMatrices().pop();
-        Draw.halo(c, x, y, W, H, 12);
         Draw.round(c, x, y, W, H, 12, 0xF20E0D1A);
         Draw.round(c, x, y, 44, H, 12, 0x2A000000);
-        Draw.halo(c, x + 13, y + 11, 18, 18, 9);
         Images.logo(c, x + 10, y + 8, 24, 1f);
         Draw.text(c, "Astrix", x + 54, y + 10, Draw.WHITE);
         String title = !search.getText().isEmpty() ? "Поиск" : tab == SETTINGS ? "Настройки" : tab == PROFILE ? "Профиль" : TABS[tab];
@@ -258,10 +252,12 @@ public class MenuScreen extends Screen {
 
         int hovered = -1;
         for (int i = 0; i < TABS.length; i++) {
-            int ty = y + 40 + i * 30;
-            if (inside(mouseX, mouseY, x + 9, ty, 26, 26)) hovered = i;
-            if (i == tab || hovered == i) Draw.round(c, x + 9, ty, 26, 26, 8, (accent & 0xFFFFFF) | (i == tab ? 0x66000000 : 0x33000000));
-            Images.icon(c, ICONS[i], x + 13, ty + 4, 18, i == tab ? -1 : Draw.MUTED);
+            int ty = y + 39 + i * 25;
+            if (inside(mouseX, mouseY, x + 10, ty, 24, 24)) hovered = i;
+            if (i == tab || hovered == i) Draw.round(c, x + 10, ty, 24, 24, 8, (accent & 0xFFFFFF) | (i == tab ? 0x66000000 : 0x33000000));
+            int tint = i == tab ? -1 : Draw.MUTED;
+            if (ICONS[i].isEmpty()) icon(c, i, x + 22, ty + 12, tint);
+            else Images.icon(c, ICONS[i], x + 14, ty + 4, 16, tint);
         }
         boolean gear = inside(mouseX, mouseY, x + 9, y + H - 34, 26, 26);
         if (gear || tab == SETTINGS) Draw.round(c, x + 9, y + H - 34, 26, 26, 8, (accent & 0xFFFFFF) | 0x44000000);
@@ -269,10 +265,6 @@ public class MenuScreen extends Screen {
 
         field(c, search, "Поиск модуля...");
         if (listing()) {
-            if (chips()) {
-                chip(c, x + 54, y + 41, "Функции", !animations);
-                chip(c, x + 140, y + 41, "Animations", animations);
-            }
             list(c, mouseX, mouseY);
             Draw.text(c, "ЛКМ: вкл/выкл   ПКМ или значок: настройки", x + 54, y + H - 12, Draw.MUTED);
         } else if (tab == FRIENDS) {
@@ -297,9 +289,12 @@ public class MenuScreen extends Screen {
                 boolean current = names.get(i).equals(Config.text("profile", ""));
                 Draw.round(c, x + 54, fy, W - 64, 19, 6, current ? (accent & 0xFFFFFF) | 0x44000000 : 0x14FFFFFF);
                 Draw.text(c, names.get(i), x + 62, fy + 5, Draw.WHITE);
+                Draw.text(c, "Поделиться", x + W - 160, fy + 5, Draw.WHITE);
                 Draw.text(c, "Загрузить", x + W - 84, fy + 5, accent);
                 Draw.text(c, "✕", x + W - 24, fy + 5, Draw.MUTED);
             }
+            button(c, x + 54, y + 246, 140, "Импорт из буфера", false);
+            Draw.text(c, note, x + 202, y + 251, Draw.MUTED);
             if (names.isEmpty()) Draw.text(c, "Введите имя и нажмите «Сохранить»", x + 54, y + 92, Draw.MUTED);
         } else if (tab == PROFILE) {
             Draw.round(c, x + 54, y + 64, W - 64, 82, 10, 0x14FFFFFF);
@@ -334,9 +329,25 @@ public class MenuScreen extends Screen {
         Draw.text(c, "by: slyxzerx", x + W - 10 - Draw.width("by: slyxzerx"), y + H - 12, Config.accent());
         if (hovered >= 0 || gear) {
             String label = gear ? "Настройки" : TABS[hovered];
-            int ty = gear ? y + H - 30 : y + 44 + hovered * 30;
+            int ty = gear ? y + H - 30 : y + 42 + hovered * 25;
             Draw.round(c, x - Draw.width(label) - 14, ty, Draw.width(label) + 12, 18, 6, 0xF6141226);
             Draw.text(c, label, x - Draw.width(label) - 8, ty + 5, Draw.WHITE);
+        }
+    }
+
+    /** Globe, cloud and "off" signs, drawn smoothly instead of using pictures. */
+    private static void icon(DrawContext c, int which, int x, int y, int color) {
+        if (which == Features.WORLD) {
+            Draw.ring(c, x, y, 7, 1.3f, color);
+            Draw.round(c, x - 7, y - 0.6f, 14, 1.2f, 0, color);
+            Draw.round(c, x - 0.6f, y - 7, 1.2f, 14, 0, color);
+        } else if (which == Features.WEATHER) {
+            Draw.round(c, x - 7, y - 3, 14, 6, 3, color);
+            Draw.round(c, x - 4, y - 7, 8, 8, 4, color);
+            for (int i = -1; i <= 1; i++) Draw.round(c, x + i * 4 - 0.8f, y + 5, 1.6f, 3, 0.8f, color);
+        } else {
+            Draw.ring(c, x, y, 7, 1.5f, color);
+            for (int i = -4; i <= 4; i++) Draw.round(c, x + i - 0.8f, y + i - 0.8f, 1.6f, 1.6f, 0.8f, color);
         }
     }
 
@@ -453,7 +464,7 @@ public class MenuScreen extends Screen {
             return true;
         }
         for (int i = 0; i < TABS.length; i++) {
-            if (inside(mouseX, mouseY, x + 9, y + 40 + i * 30, 26, 26)) {
+            if (inside(mouseX, mouseY, x + 10, y + 39 + i * 25, 24, 24)) {
                 open(i);
                 return true;
             }
@@ -463,12 +474,6 @@ public class MenuScreen extends Screen {
             return true;
         }
         if (listing()) {
-            if (chips() && inside(mouseX, mouseY, x + 54, y + 41, 166, 16)) {
-                animations = mouseX >= x + 137;
-                scroll = scrollTarget = 0;
-                expanded = null;
-                return true;
-            }
             if (mouseY >= y + LIST_TOP && mouseY < y + LIST_BOTTOM) {
                 for (Cell cell : layout()) {
                     if (!inside(mouseX, mouseY, cell.x(), cell.y(), CELL, cell.height())) continue;
@@ -503,6 +508,11 @@ public class MenuScreen extends Screen {
                 }
             }
         } else if (tab == CONFIGS) {
+            if (inside(mouseX, mouseY, x + 54, y + 246, 140, 18)) {
+                String added = Config.importProfile(client.keyboard.getClipboard(), config.getText().trim());
+                note = added == null ? "В буфере нет кода конфига" : "Добавлен: " + added;
+                return true;
+            }
             if (inside(mouseX, mouseY, x + 336, y + 66, 94, 18)) {
                 String wanted = config.getText().trim();
                 if (wanted.matches("[\\p{L}\\p{N}_ -]{1,24}")) {
@@ -514,6 +524,12 @@ public class MenuScreen extends Screen {
             List<String> names = Config.profileNames();
             for (int i = 0; i < Math.min(7, names.size()); i++) {
                 int fy = y + 90 + i * 22;
+                if (inside(mouseX, mouseY, x + W - 166, fy, 70, 19)) {
+                    String code = Config.export(names.get(i));
+                    if (!code.isEmpty()) client.keyboard.setClipboard(code);
+                    note = code.isEmpty() ? "Не получилось" : "Код скопирован, отправьте другу";
+                    return true;
+                }
                 if (inside(mouseX, mouseY, x + W - 90, fy, 60, 19)) {
                     Config.loadProfile(names.get(i));
                     return true;

@@ -292,7 +292,6 @@ public final class Hud {
         System.arraycopy(BOUNDS[Config.BRAND], 0, MUSIC, 0, 4);
         if (morph < 0.5f) {
             float a = 1f - morph * 2f;
-            Draw.halo(c, 10, 5, 12, 12, 6);
             Images.logo(c, 7, 2, 18, Config.size[Config.BRAND]);
             if (a > 0.05f) {
                 Draw.text(c, "Astrix", 28, 6, faded(Config.accent(), a));
@@ -516,7 +515,6 @@ public final class Hud {
         Draw.alpha = e;
         Draw.rounding(Config.num("round" + id, Config.num("round", 0.5f)));
         Draw.shadow(c, w, h, 6, Config.num("sh" + id, 0.45f), 2f + Config.num("shb" + id, 0.5f) * 16f);
-        Draw.halo(c, 0, 0, w, h, 6);
         Draw.blur(c, 0, 0, w, h, 6, Math.max(Config.blur[id], 1f - e));
         Draw.round(c, 0, 0, w, h, 6, Config.background(Config.opacity[id]));
     }

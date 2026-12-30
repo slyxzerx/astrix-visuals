@@ -20,6 +20,7 @@ public final class Extras {
         zero("noNausea", o.getDistortionEffectScale());
         zero("noSpeed", o.getFovEffectScale());
         zero("noDarkness", o.getDarknessEffectScale());
+        fullGlint(o.getGlintStrength());
         swap("noShake", "bob", o.getBobView(), false);
         swap("optimize", "shadows", o.getEntityShadows(), false);
         swap("optimize", "clouds", o.getCloudRenderMode());
@@ -42,6 +43,21 @@ public final class Extras {
             }
         } else if (ours) {
             client.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
+        }
+    }
+
+    /** The game's own glint strength would otherwise fade the custom pattern away. */
+    private static void fullGlint(SimpleOption<Double> option) {
+        if (Config.flag("enchant")) {
+            if (Config.num("glintWas", -1) < 0) {
+                Config.set("glintWas", option.getValue().floatValue());
+                Config.save();
+            }
+            option.setValue(1.0);
+        } else if (Config.num("glintWas", -1) >= 0) {
+            option.setValue((double) Config.num("glintWas", 0.75f));
+            Config.set("glintWas", -1);
+            Config.save();
         }
     }
 
@@ -112,17 +128,25 @@ public final class Extras {
         float strength = 0.25f + Features.value("enchant", 0);
         float hue = Config.hueOf("enchant");
         double t = now % 1000000 / 1000.0 * (0.2 + Features.value("enchant", 1) * 2);
-        int[] pixels = new int[size * size];
-        for (int y = 0; y < size; y++) {
-            for (int x = 0; x < size; x++) {
-                pixels[y * size + x] = pixel(style, x * Math.PI * 2 / size, y * Math.PI * 2 / size, strength, hue, t);
+        int[][] pixels = new int[2][size * size];
+        // A soft base colour keeps the whole item tinted, even between the bright parts
+        int base = java.awt.Color.HSBtoRGB(hue, 0.7f, Math.min(0.6f, 0.38f * strength));
+        for (int layer = 0; layer < 2; layer++) {
+            // Armour shows only a small window of its texture, so its pattern is four times denser
+            int dense = layer == 1 ? 4 : 1;
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    int p = pixel(style, x * dense * Math.PI * 2 / size, y * dense * Math.PI * 2 / size, strength, hue, t);
+                    pixels[layer][y * size + x] = 0xFF000000 | Math.max(p & 0xFF0000, base & 0xFF0000)
+                            | Math.max(p & 0xFF00, base & 0xFF00) | Math.max(p & 0xFF, base & 0xFF);
+                }
             }
         }
         for (int i = 0; i < 2; i++) {
             boolean fresh = glints[i] == null;
             if (fresh) glints[i] = new NativeImageBackedTexture(new NativeImage(size, size, true));
             NativeImage image = glints[i].getImage();
-            for (int p = 0; p < pixels.length; p++) image.setColorArgb(p % size, p / size, pixels[p]);
+            for (int p = 0; p < size * size; p++) image.setColorArgb(p % size, p / size, pixels[i][p]);
             if (fresh) {
                 client.getTextureManager().registerTexture(Identifier.ofVanilla("textures/misc/enchanted_glint_" + names[i] + ".png"), glints[i]);
                 glints[i].setFilter(true, false);

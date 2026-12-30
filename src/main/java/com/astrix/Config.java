@@ -15,7 +15,7 @@ public final class Config {
     public static final int BRAND = 0, COORDS = 1, KEYS = 2, EFFECTS = 3, SPOTIFY = 4, HOTBAR = 5, ARMOR = 6,
             TARGET = 7, KEYSTROKES = 8, COOLDOWNS = 9, TNT = 10, SATURATION = 11, INVENTORY = 12, TOTEMS = 13,
             FALL = 14, HITS = 15, PROGRESS = 16, COMBO = 17, COUNT = 18;
-    public static final String[] NAMES = {"Watermark", "Координаты", "Hotkeys", "Potions", "Spotify", "Кастом хотбар",
+    public static final String[] NAMES = {"Watermark", "Координаты", "Hotkeys", "Potions", "Music Helper", "Кастом хотбар",
             "Armor HUD", "Target HUD", "Keystrokes", "Cooldowns", "TNT Timer", "Saturation", "Inventory HUD",
             "Totem Bar", "Fall Damage", "Hit Stats", "Use Progress", "Hits"};
 
@@ -132,7 +132,7 @@ public final class Config {
     public static void loadProfile(String name) {
         // Remember the player's original game options, which must survive a profile switch
         Properties originals = new Properties();
-        for (String key : extra.stringPropertyNames()) if (key.endsWith("Was")) originals.setProperty(key, extra.getProperty(key));
+        for (String key : extra.stringPropertyNames()) if (personal(key) && !key.equals("profile")) originals.setProperty(key, extra.getProperty(key));
         try {
             Files.copy(profiles().resolve(name + ".properties"), dir().resolve("astrix.properties"),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -152,6 +152,47 @@ public final class Config {
             Files.deleteIfExists(profiles().resolve(name + ".properties"));
         } catch (IOException e) {
             System.err.println("Astrix: profile not deleted: " + e.getMessage());
+        }
+    }
+
+    private static boolean personal(String key) {
+        return key.equals("friends") || key.equals("avatar") || key.equals("profile") || key.endsWith("Was");
+    }
+
+    /** A saved config as one line of text that can be sent to a friend. */
+    public static String export(String name) {
+        try (Reader in = Files.newBufferedReader(profiles().resolve(name + ".properties"))) {
+            Properties p = new Properties();
+            p.load(in);
+            p.stringPropertyNames().stream().filter(Config::personal).forEach(p::remove);
+            var bytes = new java.io.ByteArrayOutputStream();
+            try (var zip = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(bytes), "UTF-8")) {
+                p.store(zip, name);
+            }
+            return "ASTRIX:" + java.util.Base64.getEncoder().encodeToString(bytes.toByteArray());
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** Saves a received code as a new config; returns its name, or null when the code is wrong. */
+    public static String importProfile(String code, String wanted) {
+        if (code == null || !code.trim().startsWith("ASTRIX:") || code.length() > 100000) return null;
+        try (var in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(
+                java.util.Base64.getDecoder().decode(code.trim().substring(7))))) {
+            Properties p = new Properties();
+            p.load(new java.io.StringReader(new String(in.readNBytes(200000), "UTF-8")));
+            p.stringPropertyNames().stream().filter(Config::personal).forEach(p::remove);
+            String base = wanted.matches("[\\p{L}\\p{N}_ -]{1,24}") ? wanted : "Импорт";
+            String name = base;
+            for (int i = 2; profileNames().contains(name); i++) name = base + " " + i;
+            Files.createDirectories(profiles());
+            try (Writer out = Files.newBufferedWriter(profiles().resolve(name + ".properties"))) {
+                p.store(out, "Astrix");
+            }
+            return name;
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
         }
     }
 

@@ -64,17 +64,6 @@ public final class Draw {
         Fonts.draw(c, s, x, y, scale, faded(color), false);
     }
 
-    /** Coloured light around a rounded area. */
-    public static void halo(DrawContext c, float x, float y, float w, float h, float radius) {
-        if (!Config.flag("glow")) return;
-        float corner = radius(w, h, radius);
-        float strength = 0.3f + Features.value("glow", 0) * 0.7f;
-        for (int i = 8; i >= 1; i--) {
-            int a = (int) (strength * 26 * (9 - i) / 8f);
-            raw(c, x - i, y - i, w + i * 2, h + i * 2, corner + i, faded(a << 24 | (Config.accent() & 0xFFFFFF)));
-        }
-    }
-
     public static String fit(String s, int max) {
         if (width(s) <= max) return s;
         while (s.length() > 1 && width(s + "…") > max) s = s.substring(0, s.length() - 1);
@@ -145,17 +134,20 @@ public final class Draw {
         c.getMatrices().push();
         c.getMatrices().scale((float) (1 / s), (float) (1 / s), 1f);
         c.fill(px, py + r, px + pw, py + ph - r, color);
+        // Every corner pixel gets the exact share of the circle that covers it
         for (int i = 0; i < r; i++) {
             double dy = r - i - 0.5;
-            double inset = r - Math.sqrt(r * r - dy * dy);
-            int full = (int) Math.ceil(inset);
-            int alpha = (int) ((color >>> 24) * (full - inset));
-            int edge = (alpha << 24) | (color & 0xFFFFFF);
+            int from = (int) Math.max(0, Math.floor(r - Math.sqrt(Math.max(0, (r + 0.5) * (r + 0.5) - dy * dy))) - 1);
+            int full = Math.min(r, (int) Math.ceil(r - Math.sqrt(Math.max(0, (r - 0.5) * (r - 0.5) - dy * dy))) + 1);
             for (int row : new int[]{py + i, py + ph - i - 1}) {
                 c.fill(px + full, row, px + pw - full, row + 1, color);
-                if (full > 0 && alpha > 3) {
-                    c.fill(px + full - 1, row, px + full, row + 1, edge);
-                    c.fill(px + pw - full, row, px + pw - full + 1, row + 1, edge);
+                for (int j = from; j < full; j++) {
+                    double cover = Math.max(0, Math.min(1, r - Math.hypot(r - j - 0.5, dy) + 0.5));
+                    int alpha = (int) ((color >>> 24) * cover);
+                    if (alpha < 2) continue;
+                    int edge = (alpha << 24) | (color & 0xFFFFFF);
+                    c.fill(px + j, row, px + j + 1, row + 1, edge);
+                    c.fill(px + pw - j - 1, row, px + pw - j, row + 1, edge);
                 }
             }
         }
