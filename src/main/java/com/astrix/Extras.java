@@ -123,8 +123,6 @@ public final class Extras {
     }
 
     private static final NativeImageBackedTexture[] glints = new NativeImageBackedTexture[2];
-
-    private static final NativeImageBackedTexture[] glints = new NativeImageBackedTexture[2];
     private static String glintKey = "";
     private static long glintTime;
 
