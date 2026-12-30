@@ -12,7 +12,7 @@ import org.joml.Vector3f;
 
 /** Textured space skies drawn far behind the terrain, so blocks still cover them. */
 public final class Sky {
-    public static final String[] NAMES = {"Космос", "Солнечная система", "Чёрная дыра", "Галактика", "Туманность", "Сияние", "Закат"};
+    public static final String[] NAMES = {"Космос", "Солнечная система", "Чёрная дыра", "Галактика", "Туманность", "Сияние", "Закат", "Шейдер: полосы", "Шейдер: вихрь"};
     private static float distance;
 
     public static void register() {
@@ -33,8 +33,14 @@ public final class Sky {
         Matrix4f m = context.matrixStack().peek().getPositionMatrix();
         double time = System.currentTimeMillis() / 1000.0;
 
+        if (mode >= 8) {
+            dome(context.consumers().getBuffer(layer("space")), m, 0, 0xFF000000);
+            stripes(context.consumers().getBuffer(RenderLayer.getLightning()), m, time, mode == 9);
+            return;
+        }
+
         String texture = mode == 4 ? "galaxy" : mode == 5 ? "nebula" : mode == 7 ? "sunset" : "space";
-        dome(context.consumers().getBuffer(layer(texture)), m, mode == 7 ? 0 : time * 0.0008);
+        dome(context.consumers().getBuffer(layer(texture)), m, mode == 7 ? 0 : time * 0.0008, 0xFFFFFFFF);
         if (mode == 6) aurora(context.consumers().getBuffer(RenderLayer.getLightning()), m, time);
 
         if (mode == 2) {
@@ -58,6 +64,54 @@ public final class Sky {
             float v = (frame / 6) / 5f;
             sprite(context.consumers().getBuffer(layer("blackhole")), m, new Vector3f(-0.35f, 0.62f, -0.7f).normalize(),
                     0.5f + Features.value("sky", 0) * 0.6f, 0.92f, u, v, u + 1 / 6f, v + 1 / 5f);
+        }
+    }
+
+    /** Glowing bands that bend and drift over a black sky. */
+    private static void stripes(VertexConsumer out, Matrix4f m, double time, boolean vortex) {
+        int first = Config.colorOf("sky") & 0xFFFFFF;
+        int second = Config.text("sky.second.rgb", "").isEmpty() ? 0x30C8FF : Config.colorOf("sky.second") & 0xFFFFFF;
+        double width = 0.006 + Features.value("sky", 1) * 0.09;
+        int count = 4 + (int) (Features.value("sky", 2) * 28);
+        double bend = 0.03 + Features.value("sky", 3) * 0.35;
+        double speed = 0.1 + Features.value("sky", 4) * 1.6;
+        int parts = 120;
+        for (int i = 0; i < count; i++) {
+            double phase = i * 2.39996, t = time * speed * (0.6 + i % 5 * 0.12);
+            int rgb = i % 2 == 0 ? first : second;
+            double lift = -0.15 + 1.25 * ((i * 0.618034) % 1);
+            Vector3f[] last = null;
+            int lastAlpha = 0;
+            for (int k = 0; k <= parts; k++) {
+                double u = k / (double) parts;
+                double turn, high;
+                if (vortex) {
+                    turn = i * Math.PI * 2 / count + u * (2.5 + bend * 6) + t * 0.15 + Math.sin(u * 9 - t + phase) * bend * 0.5;
+                    high = -0.1 + u * 1.55;
+                } else {
+                    turn = u * Math.PI * 2;
+                    high = lift + Math.sin(turn * (2 + i % 3) + t + phase) * bend + Math.sin(turn * 5 - t * 1.4 + phase) * bend * 0.35;
+                }
+                // Three points across: transparent edge, bright core, transparent edge
+                Vector3f[] now = new Vector3f[3];
+                for (int e = 0; e < 3; e++) {
+                    double a = turn + (vortex ? (e - 1) * width : 0), b = high + (vortex ? 0 : (e - 1) * width);
+                    now[e] = new Vector3f((float) (Math.cos(b) * Math.cos(a)), (float) Math.sin(b), (float) (Math.cos(b) * Math.sin(a)))
+                            .mul(distance * 0.9f);
+                }
+                double flow = vortex ? Math.sin(Math.PI * u) : 0.55 + 0.45 * Math.sin(turn * 3 - t * 2 + phase);
+                int alpha = (int) (200 * Math.max(0, Math.min(1, flow)));
+                if (last != null) {
+                    for (int e = 0; e < 2; e++) {
+                        Vector3f[] quad = {last[e], now[e], now[e + 1], last[e + 1]};
+                        int[] shade = {e == 1 ? lastAlpha : 0, e == 1 ? alpha : 0, e == 0 ? alpha : 0, e == 0 ? lastAlpha : 0};
+                        for (int n = 0; n < 4; n++) out.vertex(m, quad[n].x, quad[n].y, quad[n].z).color(shade[n] << 24 | rgb);
+                        for (int n = 3; n >= 0; n--) out.vertex(m, quad[n].x, quad[n].y, quad[n].z).color(shade[n] << 24 | rgb);
+                    }
+                }
+                last = now;
+                lastAlpha = alpha;
+            }
         }
     }
 
@@ -87,25 +141,25 @@ public final class Sky {
         }
     }
 
-    private static void dome(VertexConsumer out, Matrix4f m, double turn) {
+    private static void dome(VertexConsumer out, Matrix4f m, double turn, int color) {
         int rings = 32;
         int parts = 64;
         for (int i = 0; i < rings; i++) {
             for (int j = 0; j < parts; j++) {
                 int[][] quad = {{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}};
                 // Both windings, so the face is visible from inside
-                for (int k = 0; k < 4; k++) point(out, m, quad[k], rings, parts, turn);
-                for (int k = 3; k >= 0; k--) point(out, m, quad[k], rings, parts, turn);
+                for (int k = 0; k < 4; k++) point(out, m, quad[k], rings, parts, turn, color);
+                for (int k = 3; k >= 0; k--) point(out, m, quad[k], rings, parts, turn, color);
             }
         }
     }
 
-    private static void point(VertexConsumer out, Matrix4f m, int[] at, int rings, int parts, double turn) {
+    private static void point(VertexConsumer out, Matrix4f m, int[] at, int rings, int parts, double turn, int color) {
         double lat = Math.PI / 2 - Math.PI * at[0] / rings;
         double lon = 2 * Math.PI * at[1] / parts + turn % (2 * Math.PI);
         float d = distance;
         out.vertex(m, (float) (Math.cos(lat) * Math.cos(lon)) * d, (float) Math.sin(lat) * d, (float) (Math.cos(lat) * Math.sin(lon)) * d)
-                .texture(at[1] / (float) parts, at[0] / (float) rings).color(0xFFFFFFFF);
+                .texture(at[1] / (float) parts, at[0] / (float) rings).color(color);
     }
 
     private static void sprite(VertexConsumer out, Matrix4f m, Vector3f direction, float radius, float depth,

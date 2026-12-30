@@ -519,8 +519,8 @@ public final class KillFx {
         double body = Math.toRadians(g.yaw);
         Vec3d forward = new Vec3d(-Math.sin(body), 0, Math.cos(body)), side = new Vec3d(-Math.cos(body), 0, -Math.sin(body));
         switch (g.kind) {
-            case 4 -> samurai(ctx, g, t, h, mid, forward, side);
-            case 5 -> slash(ctx, g, t, h, mid, forward, side, true);
+            case 4 -> fire(ctx, g, t, h, mid, forward, side);
+            case 5 -> water(ctx, g, t, h, mid, forward, side);
             case 6 -> seal(ctx, g, t, h, mid, forward, side);
             case 7 -> {
                 if (t < 0.4) bolt(g.origin, t);
@@ -532,69 +532,130 @@ public final class KillFx {
         }
     }
 
-    /** A cloaked samurai holds his stance, crosses in a single instant and the target burns away. */
-    private static void samurai(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side) {
+    /** A fighter with the custom skin dashes through the target, which then simply burns up. */
+    private static void fire(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side) {
         double dash = Math.max(0, Math.min(1, (t - 1.75) / 0.05));
         Vec3d start = g.origin.add(side.multiply(-2.8)), end = g.origin.add(side.multiply(2.8));
         Vec3d feet = start.lerp(end, dash), across = forward.multiply(-1);
         float fade = (float) (Math.min(1, t * 3) * (1 - ease((t - 4.2) / 0.8)));
-        if (fade > 0) {
-            swordsman(feet, side, across, dash, Math.max(0, Math.min(1, (t - 1.95) / 0.45)), false, fade);
-            // The wind picks up as he gathers himself and whips the cloak after the dash
-            double wind = 0.3 + 0.45 * ease(t / 1.7) + (t > 1.75 ? 0.5 * Math.exp(-(t - 1.75) * 1.6) : 0);
-            cloak(new Rig(feet, across, side), dash, t, Math.min(1.1, wind), fade);
-        }
-        // Petals of ash circle his feet while he waits
+        if (fade > 0) swordsman(feet, side, across, dash, Math.max(0, Math.min(1, (t - 1.95) / 0.45)), false, fade);
+        // Sparks circle his feet while he waits
         for (int i = 0; i < 60 && t < 1.75; i++) {
             double turn = seed(i) * 6.3 + t * (2 + seed(i + 1)), r = 1.3 - 0.7 * ease(t / 1.7) + seed(i + 2) * 0.4;
             speck(start.add(Math.cos(turn) * r, 0.05 + (seed(i + 3) + t * 0.3) % 1 * 0.6, Math.sin(turn) * r), 0.011,
-                    WorldFx.alpha((float) ease(t), 0xD8C8B8));
+                    WorldFx.alpha((float) ease(t), 0xFF9A30));
         }
-        Vec3d cut = new Vec3d(0, 1, 0).add(side.multiply(0.35)).normalize();
         if (t > 1.75 && t < 2.45) {
             float a = (float) (1 - (t - 1.75) / 0.7);
-            WorldFx.ribbon(new Vec3d[]{start.add(0, h * 0.62, 0), g.origin.add(mid), end.add(0, h * 0.38, 0)}, 0.012f, 0xFFF4E0, a);
+            WorldFx.ribbon(new Vec3d[]{start.add(0, h * 0.62, 0), g.origin.add(mid), end.add(0, h * 0.38, 0)}, 0.012f, 0xFFB050, a);
         }
-        if (t < 2.35) {
+        if (t < 2.1) {
             part(ctx, g, g.model, Vec3d.ZERO, mid, forward, 0, 0, 1, null);
             return;
         }
-        double drop = Math.min(1, (t - 2.35) / 0.75);
-        double burn = Math.max(0, Math.min(1, (t - 2.9) / 2.6));
-        Vec3d top = side.multiply(-0.7 * ease(drop)).add(0, -h * 0.45 * drop * drop, 0);
-        embers(ctx, g, top, mid, forward, 1.3 * drop * drop, burn, cut);
-        Vec3d bottom = side.multiply(0.25 * ease(drop)).add(0, -h * 0.12 * drop, 0);
-        embers(ctx, g, bottom, mid, forward, -0.7 * drop * drop, burn, cut.multiply(-1));
+        double burn = Math.max(0, Math.min(1, (t - 2.3) / 2.4));
+        // Both sides of one plane: together they are the whole body, which stays in place
+        Vec3d plane = new Vec3d(0, 1, 0);
+        embers(ctx, g, Vec3d.ZERO, mid, forward, 0, burn, plane);
+        embers(ctx, g, Vec3d.ZERO, mid, forward, 0, burn, plane.multiply(-1));
+        float flame = (float) (Math.min(1, (t - 2.1) * 3) * (1 - ease((burn - 0.6) / 0.4)));
+        for (int i = 0; i < 46 && flame > 0.01f; i++) {
+            double life = (t * (1.1 + seed(i)) + seed(i + 1)) % 1;
+            double a = seed(i + 2) * Math.PI * 2, r = g.entity.getWidth() * 0.55 * seed(i + 3) * (1 - life * 0.6);
+            Vec3d p = g.origin.add(Math.cos(a) * r, seed(i + 4) * h * 0.7 + life * 0.8, Math.sin(a) * r);
+            int rgb = life < 0.3 ? 0xFFD860 : life < 0.65 ? 0xFF7A18 : 0xB02808;
+            WorldFx.sprite("glow", p, (float) (0.2 * (1 - life) + 0.04), WorldFx.alpha(flame * (float) (1 - life), rgb));
+        }
     }
 
-    /** Cloth hanging from the shoulders; waves run down it and grow towards the hem. */
-    private static void cloak(Rig rig, double dash, double t, double wind, float a) {
-        double run = Math.sin(Math.PI * dash);
-        double crouch = 3.2 * (1 - dash) + 2 * run + 0.6, lean = 0.55 * (1 - dash) + 0.95 * run + 0.12 * dash;
-        double neckY = 12 - crouch + 12 * Math.cos(lean), neckZ = 12 * Math.sin(lean);
-        int cols = 16, rows = 24;
-        Vec3d[][] p = new Vec3d[cols + 1][rows + 1];
-        for (int i = 0; i <= cols; i++) {
-            double u = i * 2.0 / cols - 1;
-            // Torn hem: every strip ends at its own length
-            double length = 23 + 3 * seed(i + 300);
-            for (int j = 0; j <= rows; j++) {
-                double v = j / (double) rows;
-                double wave = Math.sin(v * 8 - t * 11 + u * 2.3) * 3.2 * v * wind + Math.sin(v * 15 - t * 17 - u * 4) * 1.1 * v * wind;
-                double back = 2.4 + neckZ * -0.15 * v + v * length * Math.min(0.95, wind) * 0.9 + wave;
-                double down = v * length * (1 - 0.62 * Math.min(1, wind) * v);
-                double wide = u * (5.2 + v * 4.5) + Math.sin(v * 6 - t * 8 + u) * 1.6 * v * wind;
-                p[i][j] = rig.at(new Vec3d(wide, Math.max(0.3, neckY - 0.5 - down + wave * 0.35), neckZ - back));
+    /** The target is cut in two, both halves turn into water, splash down and soak into the ground. */
+    private static void water(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side) {
+        double dash = ease((t - 0.8) / 0.18);
+        Vec3d start = g.origin.add(side.multiply(-2.6)), end = g.origin.add(side.multiply(2.6));
+        float fade = (float) (Math.min(1, t * 4) * (1 - ease((t - 2.2) / 0.6)));
+        if (fade > 0) swordsman(start.lerp(end, dash), side, forward.multiply(-1), dash, Math.max(0, Math.min(1, (t - 1.4) / 0.5)), true, fade);
+        if (t > 0.8 && t < 1.7) {
+            float a = (float) (1 - (t - 0.8) / 0.9);
+            Vec3d from = start.add(0, h * 0.55, 0), to = start.lerp(end, dash).add(0, h * 0.55, 0);
+            for (int wave = 0; wave < 3; wave++) {
+                Vec3d[] p = new Vec3d[60];
+                for (int i = 0; i < p.length; i++) {
+                    double k = i / 59.0, swell = Math.sin(Math.PI * k) * (0.3 + wave * 0.14);
+                    p[i] = from.lerp(to, k).add(forward.multiply(Math.cos(k * 14 + wave * 2.1 + t * 9) * swell))
+                            .add(0, Math.sin(k * 14 + wave * 2.1 + t * 9) * swell, 0);
+                }
+                WorldFx.ribbon(p, 0.035f - wave * 0.007f, 0x3FB8FF, a);
             }
         }
-        Vec3d light = new Vec3d(0.35, 0.85, 0.4).normalize();
-        for (int i = 0; i < cols; i++) {
-            for (int j = 0; j < rows; j++) {
-                Vec3d n = p[i + 1][j].subtract(p[i][j]).crossProduct(p[i][j + 1].subtract(p[i][j])).normalize();
-                double shade = 0.45 + 0.55 * Math.abs(n.dotProduct(light));
-                int rgb = j >= rows - 2 ? 0xB8863C : 0x5A1420;
-                int color = WorldFx.alpha(a, scaled(rgb, shade));
-                WorldFx.quad(p[i][j], color, p[i + 1][j], color, p[i + 1][j + 1], color, p[i][j + 1], color);
+        if (t < 1.25) {
+            part(ctx, g, g.model, Vec3d.ZERO, mid, forward, 0, 0, 1, null);
+            return;
+        }
+        Vec3d normal = new Vec3d(0, 1, 0).add(side.multiply(0.35)).normalize();
+        double apart = ease((t - 1.25) / 0.6);
+        double melt = Math.max(0, Math.min(1, (t - 1.8) / 2.0));
+        liquid(ctx, g, side.multiply(-0.45 * apart).add(0, 0.05 * apart, 0), mid, forward, 0.35 * apart, melt, normal);
+        liquid(ctx, g, side.multiply(0.3 * apart), mid, forward, -0.25 * apart, melt, normal.multiply(-1));
+        // Puddle grows while the drops land, then soaks away
+        double size = ease((t - 2.1) / 1.4) * (1 - ease((t - 4.1) / 1.4));
+        if (size > 0.01) {
+            Vec3d c = g.origin.add(0, 0.015, 0);
+            int centre = WorldFx.alpha(0.7f, 0x1E78D8), rim = WorldFx.alpha(0.25f, 0x6FD0FF);
+            for (int i = 0; i < 48; i++) {
+                double a = Math.PI * 2 * i / 48, b = Math.PI * 2 * (i + 1) / 48;
+                double ra = size * (1.0 + 0.14 * Math.sin(a * 5 + 1)), rb = size * (1.0 + 0.14 * Math.sin(b * 5 + 1));
+                WorldFx.quad(c, centre, WorldFx.around(c, a, ra), rim, WorldFx.around(c, b, rb), rim, c, centre);
+            }
+        }
+        // Ripples
+        for (int ring = 0; ring < 3; ring++) {
+            double k = (t - 2.5 - ring * 0.5) / 0.9;
+            if (k <= 0 || k >= 1) continue;
+            Vec3d c = g.origin.add(0, 0.03 + ring * 0.002, 0);
+            int color = WorldFx.alpha((float) (1 - k) * 0.8f, 0xBFEAFF);
+            double r = 0.15 + k * 1.2;
+            for (int i = 0; i < 64; i++) {
+                double a = Math.PI * 2 * i / 64, b = Math.PI * 2 * (i + 1) / 64;
+                WorldFx.quad(WorldFx.around(c, a, r), color, WorldFx.around(c, b, r), color,
+                        WorldFx.around(c, b, r + 0.035), color, WorldFx.around(c, a, r + 0.035), color);
+            }
+        }
+    }
+
+    /** One half of the body: quads turn one by one into drops that fall, spread and sink. */
+    private static void liquid(WorldRenderContext ctx, Ghost g, Vec3d shift, Vec3d mid, Vec3d axis, double angle, double melt,
+                               Vec3d plane) {
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        Vec3d camera = ctx.camera().getPos(), base = g.origin.add(shift).add(mid);
+        for (int i = 0; i < g.model.size(); i++) {
+            Piece piece = g.model.get(i);
+            List<Point> shape = clip(piece.q, mid, plane);
+            if (shape.size() < 3) continue;
+            double limit = seed(i) * 0.6;
+            if (melt <= limit) {
+                for (int k = 1; k + 1 < shape.size(); k += 2) {
+                    Point[] q = {shape.get(0), shape.get(k), shape.get(k + 1), shape.get(Math.min(k + 2, shape.size() - 1))};
+                    Vec3d[] at = new Vec3d[4];
+                    for (int j = 0; j < 4; j++) at[j] = base.add(spin(q[j].p.subtract(mid), axis, angle));
+                    emit(ctx.consumers(), m, camera, piece.layer, q, at, 1);
+                    if (melt > 0) {
+                        int tint = WorldFx.alpha((float) Math.min(0.6, melt / Math.max(0.05, limit) * 0.6), 0x2A90F0);
+                        WorldFx.glow(at[0], tint, at[1], tint, at[2], tint, at[3], tint);
+                    }
+                }
+                continue;
+            }
+            double age = (melt - limit) * 2.5;
+            if (age >= 1) continue;
+            Vec3d from = base.add(spin(piece.middle().subtract(mid), axis, angle));
+            double fall = Math.min(1, age * 1.7), spread = Math.max(0, age - 0.55);
+            double y = from.y + (g.origin.y + 0.02 - from.y) * fall * fall - ease((age - 0.8) / 0.2) * 0.05;
+            for (int grain = 0; grain < 3; grain++) {
+                int id = i * 3 + grain;
+                double a = seed(id) * Math.PI * 2, r = 0.02 + spread * (0.3 + seed(id + 1));
+                Vec3d p = new Vec3d(from.x + Math.cos(a) * r, y + seed(id + 2) * 0.08 * (1 - fall), from.z + Math.sin(a) * r);
+                speck(p, 0.014 + seed(id + 3) * 0.018, WorldFx.alpha((float) (0.85 * (1 - age * age)),
+                        seed(id + 4) > 0.75 ? 0xC8F0FF : seed(id + 4) > 0.35 ? 0x3FA8FF : 0x1C6CD0));
             }
         }
     }
@@ -640,49 +701,6 @@ public final class KillFx {
         }
     }
 
-    /** An own-design swordsman dashes through the target, which falls apart in two halves. */
-    private static void slash(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side,
-                              boolean water) {
-        double dash = ease((t - 0.8) / 0.18);
-        Vec3d start = g.origin.add(side.multiply(-2.6)), end = g.origin.add(side.multiply(2.6));
-        float fade = (float) (Math.min(1, t * 4) * (1 - ease((t - 2.2) / 0.6)));
-        if (fade > 0) swordsman(start.lerp(end, dash), side, forward.multiply(-1), dash, Math.max(0, Math.min(1, (t - 1.4) / 0.5)), water, fade);
-        int glow = water ? 0x3FB8FF : 0xBFE4FF;
-        if (t > 0.8 && t < 1.7) {
-            float a = (float) (1 - (t - 0.8) / 0.9);
-            Vec3d from = start.add(0, h * 0.55, 0), to = start.lerp(end, dash).add(0, h * 0.55, 0);
-            if (water) {
-                for (int wave = 0; wave < 3; wave++) {
-                    Vec3d[] p = new Vec3d[60];
-                    for (int i = 0; i < p.length; i++) {
-                        double k = i / 59.0, swell = Math.sin(Math.PI * k) * (0.3 + wave * 0.14);
-                        p[i] = from.lerp(to, k).add(forward.multiply(Math.cos(k * 14 + wave * 2.1 + t * 9) * swell))
-                                .add(0, Math.sin(k * 14 + wave * 2.1 + t * 9) * swell, 0);
-                    }
-                    WorldFx.ribbon(p, 0.035f - wave * 0.007f, glow, a);
-                }
-            } else {
-                jagged(from, to, 0.22, glow, a, (long) (t * 30));
-                jagged(from, to, 0.45, 0x8AB4FF, a * 0.6f, (long) (t * 30) + 5);
-            }
-        }
-        // The target stays whole for a moment after the cut
-        Vec3d normal = new Vec3d(0, 1, 0).add(side.multiply(0.35)).normalize();
-        if (t < 1.25) {
-            part(ctx, g, g.model, Vec3d.ZERO, mid, forward, 0, 0, 1, null);
-            return;
-        }
-        double fall = t - 1.25;
-        if (fall < 0.2) WorldFx.beam(g.origin.add(mid).add(side.multiply(-0.9)).add(0, 0.32, 0),
-                g.origin.add(mid).add(side.multiply(0.9)).add(0, -0.32, 0), 0.03f, 0xFFFFFF, (float) (1 - fall * 5));
-        double dust = ease((t - 2.4) / 1.8);
-        double drop = Math.min(1, fall / 0.8);
-        Vec3d top = side.multiply(-0.7 * ease(drop)).add(0, -h * 0.45 * drop * drop, 0);
-        part(ctx, g, g.model, top, mid, forward, 1.3 * drop * drop, dust, 1, normal);
-        Vec3d bottom = side.multiply(0.25 * ease(drop)).add(0, -h * 0.12 * drop, 0);
-        part(ctx, g, g.model, bottom, mid, forward, -0.7 * drop * drop, dust, 1, normal.multiply(-1));
-    }
-
     /** Local axes of the swordsman; lengths are in skin pixels. */
     private record Rig(Vec3d feet, Vec3d across, Vec3d ahead) {
         static final double PX = 0.9375 / 16;
@@ -708,12 +726,12 @@ public final class KillFx {
             Vec3d local = from.add((i & 1) == 0 ? -grow : w + grow, (i & 2) == 0 ? -grow : h + grow, (i & 4) == 0 ? -grow : d + grow);
             c[i] = rig.at(joint.add(turn(local, pitch, roll)));
         }
-        // corners, then the skin rectangle: front, back, two sides, top, bottom
-        face(c[3], c[2], c[0], c[1], u + d, v + d, w, h, skin, 1.0, alpha);
-        face(c[6], c[7], c[5], c[4], u + 2 * d + w, v + d, w, h, skin, 0.82, alpha);
-        face(c[2], c[6], c[4], c[0], u, v + d, d, h, skin, 0.72, alpha);
-        face(c[7], c[3], c[1], c[5], u + d + w, v + d, d, h, skin, 0.72, alpha);
-        face(c[7], c[6], c[2], c[3], u + d, v, w, d, skin, 1.0, alpha);
+        // Corners: bit 0 is +x (the fighter's right), bit 1 is up, bit 2 is forward
+        face(c[7], c[6], c[4], c[5], u + d, v + d, w, h, skin, 1.0, alpha);
+        face(c[2], c[3], c[1], c[0], u + 2 * d + w, v + d, w, h, skin, 0.82, alpha);
+        face(c[3], c[7], c[5], c[1], u, v + d, d, h, skin, 0.72, alpha);
+        face(c[6], c[2], c[0], c[4], u + d + w, v + d, d, h, skin, 0.72, alpha);
+        face(c[3], c[2], c[6], c[7], u + d, v, w, d, skin, 1.0, alpha);
         face(c[1], c[0], c[4], c[5], u + d + w, v, w, d, skin, 0.55, alpha);
     }
 
@@ -736,17 +754,26 @@ public final class KillFx {
         Vec3d neck = chest;
         // Legs: a deep step in the stance, stretched wide in the dash
         double front = 0.75 - 0.5 * dash + 0.3 * run, back = -0.75 + 0.45 * dash - 0.45 * run;
-        cube(rig, hip.add(-2, 0, 0), front, 0, new Vec3d(-2, -12, -2), 4, 12, 4, 0, 16, skin, 0, alpha);
-        cube(rig, hip.add(2, 0, 0), back, 0, new Vec3d(-2, -12, -2), 4, 12, 4, 0, 16, skin, 0, alpha);
+        // Base and outer layer of each part; x+ is the fighter's right
+        Vec3d legFrom = new Vec3d(-2, -12, -2);
+        cube(rig, hip.add(-2, 0, 0), front, 0, legFrom, 4, 12, 4, 16, 48, skin, 0, alpha);
+        cube(rig, hip.add(-2, 0, 0), front, 0, legFrom, 4, 12, 4, 0, 48, skin, 0.25, alpha);
+        cube(rig, hip.add(2, 0, 0), back, 0, legFrom, 4, 12, 4, 0, 16, skin, 0, alpha);
+        cube(rig, hip.add(2, 0, 0), back, 0, legFrom, 4, 12, 4, 0, 32, skin, 0.25, alpha);
         cube(rig, hip, -lean, 0, new Vec3d(-4, 0, -2), 8, 12, 4, 16, 16, skin, 0.05, alpha);
+        cube(rig, hip, -lean, 0, new Vec3d(-4, 0, -2), 8, 12, 4, 16, 32, skin, 0.3, alpha);
         cube(rig, neck, -lean * 0.25, 0, new Vec3d(-4, 0, -4), 8, 8, 8, 0, 0, skin, 0, alpha);
         cube(rig, neck, -lean * 0.25, 0, new Vec3d(-4, 0, -4), 8, 8, 8, 32, 0, skin, 0.5, alpha);
         // Sword arm sweeps from the hip to straight out in front and past
         double swing = 0.35 + 1.35 * ease(dash * 1.4) - 0.9 * ease((sheathe) / 1.0);
         double reach = 0.5 * (1 - dash);
         Vec3d shoulder = chest.add(-5, -1.5, 0);
-        cube(rig, shoulder, swing, reach, new Vec3d(-2, -10, -2), 4, 12, 4, 40, 16, skin, 0, alpha);
-        cube(rig, chest.add(5, -1.5, 0), 0.5 * (1 - dash) - 0.7 * run, 0.12, new Vec3d(-2, -10, -2), 4, 12, 4, 40, 16, skin, 0, alpha);
+        Vec3d arm = new Vec3d(-2, -10, -2);
+        cube(rig, shoulder, swing, reach, arm, 4, 12, 4, 32, 48, skin, 0, alpha);
+        cube(rig, shoulder, swing, reach, arm, 4, 12, 4, 48, 48, skin, 0.25, alpha);
+        double other = 0.5 * (1 - dash) - 0.7 * run;
+        cube(rig, chest.add(5, -1.5, 0), other, 0.12, arm, 4, 12, 4, 40, 16, skin, 0, alpha);
+        cube(rig, chest.add(5, -1.5, 0), other, 0.12, arm, 4, 12, 4, 40, 32, skin, 0.25, alpha);
         // Scabbard at the left hip and the blade in the hand
         tube(rig.at(hip.add(4.5, 1, 4)), rig.at(hip.add(5.5, -2.5, -10)), 0.04, 0.03, water ? 0x0E3040 : 0x1A1D33, a);
         Vec3d grip = rig.at(shoulder.add(turn(new Vec3d(0, -10, 0), swing, reach)));

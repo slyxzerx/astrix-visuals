@@ -72,7 +72,7 @@ public final class Images {
                 false, x, y, size, scale, -1);
     }
 
-    public static void icon(DrawContext c, String name, int x, int y, int size, int color) {
+    public static void icon(DrawContext c, String name, int x, int y, int size, float scale, int color) {
         BufferedImage image = ICONS.computeIfAbsent(name, n -> {
             try (InputStream in = Images.class.getResourceAsStream("/assets/astrix/textures/ui/" + n + ".png")) {
                 return ImageIO.read(in);
@@ -80,7 +80,7 @@ public final class Images {
                 return new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
             }
         });
-        draw(c, "icon_" + name, image, false, x, y, size, 1f, color);
+        draw(c, "icon_" + name, image, false, x, y, size, scale, color);
     }
 
     public static void logo(DrawContext c, int x, int y, int size, float scale) {
@@ -88,9 +88,13 @@ public final class Images {
     }
 
     public static void avatar(DrawContext c, int x, int y, int size) {
+        avatar(c, x, y, size, 1f);
+    }
+
+    public static void avatar(DrawContext c, int x, int y, int size, float scale) {
         BufferedImage image = avatar();
-        if (image == null) draw(c, "logo", logo(), false, x, y, size, 1f, Config.accent());
-        else draw(c, "avatar" + version, image, true, x, y, size, 1f, -1);
+        if (image == null) draw(c, "logo", logo(), false, x, y, size, scale, Config.accent());
+        else draw(c, "avatar" + version, image, true, x, y, size, scale, -1);
     }
 
     private static void draw(DrawContext c, String key, BufferedImage source, boolean circle, int x, int y, int size, float scale, int color) {

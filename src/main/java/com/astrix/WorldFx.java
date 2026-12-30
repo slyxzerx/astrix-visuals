@@ -130,6 +130,12 @@ public final class WorldFx {
         }
     }
 
+    static final float[] SWORD_DEFAULTS = {0.4f, 0.4f, 0.5f, 0.4f, 0.25f, 0.5f};
+    /** Butterflies of the trail: each appears, flutters for a moment and fades, like the stars. */
+    private static final ArrayDeque<Star> moths = new ArrayDeque<>();
+    private static float swordYaw = Float.NaN;
+    private static long swordFrame;
+
     public static void register() {
         Random random = new Random(11);
         for (float[] s : SEEDS) for (int i = 0; i < 4; i++) s[i] = random.nextFloat();
@@ -143,7 +149,9 @@ public final class WorldFx {
             trail.clear();
             jumps.clear();
             stars.clear();
+            moths.clear();
             history.clear();
+            swordYaw = Float.NaN;
             return;
         }
         history.addFirst(player.getPos());
@@ -184,6 +192,14 @@ public final class WorldFx {
                 stars.addFirst(new Star(at, now, chance.nextFloat()));
             }
         }
+        if (Config.flag("trails") && kind == 5 && player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001
+                && chance.nextFloat() < 0.12f + Features.value("trails", 4) * 0.75f) {
+            double width = 0.6 + Features.value("trails", 0) * 1.6;
+            double height = 0.3 + Features.value("trails", 2) * 1.6;
+            moths.addFirst(new Star(player.getPos().add((chance.nextDouble() - 0.5) * width,
+                    0.2 + chance.nextDouble() * height, (chance.nextDouble() - 0.5) * width), now, chance.nextFloat()));
+        }
+        while (moths.size() > 120 || !moths.isEmpty() && now - moths.peekLast().time > mothLife()) moths.removeLast();
         while (stars.size() > 900 || !stars.isEmpty() && now - stars.peekLast().time > life * 2) stars.removeLast();
     }
 
@@ -308,7 +324,7 @@ public final class WorldFx {
     }
 
     private static void disc(Vec3d c, double r, int inner, int outer) {
-        int n = r < 0.06 ? 8 : 24; // small particles need fewer sides
+        int n = r < 0.06 ? 8 : r < 0.3 ? 32 : 64; // small particles need fewer sides
         for (int i = 0; i < n; i++) {
             double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
             glow(c, inner, facing(c, a, r), outer, facing(c, b, r), outer, c, inner);
@@ -316,7 +332,7 @@ public final class WorldFx {
     }
 
     private static void halo(Vec3d c, double from, double to, int inner, int outer) {
-        int n = to < 0.06 ? 8 : 24; // small particles need fewer sides
+        int n = to < 0.06 ? 8 : to < 0.3 ? 32 : 64; // small particles need fewer sides
         for (int i = 0; i < n; i++) {
             double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
             glow(facing(c, a, from), inner, facing(c, a, to), outer, facing(c, b, to), outer, facing(c, b, from), inner);
@@ -689,7 +705,63 @@ public final class WorldFx {
         double time = seconds * (0.3 + Features.value("targetEsp", 1) * 1.4);
         Vec3d middle = at.add(0, h * 0.5, 0);
 
+        // Soft light on the ground under the target
+        for (int i = 0; i < 96; i++) {
+            double a = Math.PI * 2 * i / 96, b = Math.PI * 2 * (i + 1) / 96;
+            Vec3d c = at.add(0, 0.02, 0);
+            glow(c, rgb, around(c, a, r * 1.9), alpha(0.22f, rgb), around(c, b, r * 1.9), alpha(0.22f, rgb), c, rgb);
+        }
+
         switch (Features.style("targetEsp")) {
+            case 11 -> {
+                double big = Math.max(r * 1.25, h * 0.55);
+                for (int i = 0; i < 220; i++) {
+                    double y = 1 - 2 * (i + 0.5) / 220, ring = Math.sqrt(1 - y * y), a = i * 2.39996 + time;
+                    Vec3d p = middle.add(Math.cos(a) * ring * big, y * big, Math.sin(a) * ring * big);
+                    float pulse = (float) (0.55 + 0.45 * Math.sin(time * 4 + y * 6));
+                    sprite("glow", p, 0.035f + 0.035f * pulse, alpha(0.4f + 0.6f * pulse, rgb));
+                }
+                circle(middle, big, 0.014f, rgb, 0.8f, 128);
+            }
+            case 12 -> {
+                for (int orbit = 0; orbit < 4; orbit++) {
+                    double tilt = -0.9 + orbit * 0.6, turn = orbit * 1.6;
+                    Vec3d previous = null;
+                    for (int i = 0; i <= 90; i++) {
+                        double a = time * 3.2 + orbit * 1.7 - i * 0.035;
+                        Vec3d p = middle.add(Math.cos(a) * r * 1.35, Math.sin(a + turn) * tilt * r, Math.sin(a) * r * 1.35);
+                        float life = 1 - i / 90f;
+                        if (previous != null) beam(previous, p, 0.045f * life, 0.045f * life, rgb, life, life);
+                        else sprite("star", p, 0.22f, alpha(1f, rgb));
+                        previous = p;
+                    }
+                }
+            }
+            case 13 -> {
+                for (int i = 0; i < 36; i++) {
+                    float[] s = SEEDS[60 + i];
+                    double rise = (time * (0.18 + s[1] * 0.2) + s[0]) % 1, a = s[2] * Math.PI * 2 + time * 1.6 + rise * 4;
+                    Vec3d p = around(at.add(0, rise * h * 1.3, 0), a, r * (0.8 + s[3] * 0.5));
+                    float show = (float) Math.sin(Math.PI * rise);
+                    double flip = time * 5 + i;
+                    Vec3d tip = facing(p, flip, 0.11), tail = facing(p, flip + Math.PI, 0.11);
+                    Vec3d one = facing(p, flip + Math.PI / 2, 0.05 * Math.abs(Math.sin(flip * 0.7))), two = facing(p, flip - Math.PI / 2, 0.05);
+                    quad(tip, alpha(show, 0xFFFFFF), one, alpha(show * 0.9f, rgb), tail, alpha(show * 0.5f, rgb), two, alpha(show * 0.9f, rgb));
+                    sprite("glow", p, 0.09f, alpha(show * 0.35f, rgb));
+                }
+            }
+            case 14 -> {
+                for (int strand = 0; strand < 6; strand++) {
+                    Vec3d previous = null;
+                    for (int i = 0; i <= 64; i++) {
+                        double u = i / 64.0, a = strand * Math.PI / 3 + u * 5 - time * 3;
+                        Vec3d p = around(at.add(0, u * h * 1.15, 0), a, r * (1.5 - Math.sin(Math.PI * u) * 0.7));
+                        float show = (float) Math.sin(Math.PI * u);
+                        if (previous != null) beam(previous, p, 0.022f * show, 0.022f * show, rgb, show, show);
+                        previous = p;
+                    }
+                }
+            }
             case 0 -> {
                 double y = h * (0.5 + 0.5 * Math.sin(time * 2.4));
                 double tail = -Math.cos(time * 2.4) * h * 0.35;
@@ -816,7 +888,7 @@ public final class WorldFx {
                     sprite("glow", corner, 0.2f, alpha(0.9f, rgb));
                 }
             }
-            default -> {
+            case 10 -> {
                 for (int i = 0; i < 26; i++) {
                     float[] s = SEEDS[i];
                     double fall = (time * (0.35 + s[1] * 0.4) + s[0]) % 1;
@@ -825,6 +897,8 @@ public final class WorldFx {
                     sprite("star", p, 0.16f * fade + 0.03f, alpha(fade, rgb));
                     beam(p, p.add(0, 0.3, 0), 0.007f, rgb, fade * 0.6f);
                 }
+            }
+            default -> {
             }
         }
     }
@@ -910,6 +984,25 @@ public final class WorldFx {
                     circle(c, r * 0.85, 0.02f, rgb, fade * 0.7f, 0);
                     circle(c, r * 0.7, 0.012f, rgb, fade * 0.4f, 0);
                 }
+                case 11 -> {
+                    circle(c, r, 0.012f, rgb, fade * 0.7f, 0);
+                    for (int i = 0; i < 90; i++) {
+                        double a = i * 2.39996 + t * 3, d = r * Math.sqrt((i + 0.5) / 90);
+                        sprite("glow", around(c, a, d).add(0, 0.03 + Math.sin(t * 9 + i) * 0.08 * t + 0.08 * t, 0), 0.04f,
+                                alpha(fade, i % 4 == 0 ? 0xFFFFFF : rgb));
+                    }
+                }
+                case 12 -> {
+                    for (int arm = 0; arm < 4; arm++) {
+                        Vec3d previous = null;
+                        for (int i = 0; i <= 40; i++) {
+                            double u = i / 40.0, a = arm * Math.PI / 2 + u * 3.2 + t * 4;
+                            Vec3d p = around(c, a, r * u).add(0, 0.02, 0);
+                            if (previous != null) beam(previous, p, 0.014f, rgb, (float) (fade * u));
+                            previous = p;
+                        }
+                    }
+                }
                 case 5 -> {
                     circle(c, r, 0.022f, rgb, fade, 0);
                     ground("textures/logo.png", c.add(0, 0.01, 0), r * 0.75, t * 3, alpha(fade, rgb));
@@ -973,7 +1066,57 @@ public final class WorldFx {
         return path[i].lerp(path[i + 1], Math.max(0, Math.min(1, lag - i)));
     }
 
-    /** Comets, butterflies and swords that fly after the player, also while standing. */
+    private static long mothLife() {
+        return (long) (1400 + Features.value("trails", 1) * 3200);
+    }
+
+    private static void butterflies(int rgb) {
+        long now = System.currentTimeMillis(), life = mothLife();
+        for (Star s : moths) {
+            double age = (now - s.time) / (double) life;
+            if (age >= 1) continue;
+            float a = (float) Math.min(1, Math.min(age * 6, (1 - age) * 2.5));
+            double t = (now - s.time) / 1000.0, turn = s.seed * Math.PI * 2 + Math.sin(t * 1.4 + s.seed * 9) * 0.8;
+            Vec3d at = s.pos.add(Math.sin(t * 1.7 + s.seed * 11) * 0.25, age * 0.7 + Math.sin(t * 3 + s.seed * 7) * 0.12,
+                    Math.cos(t * 1.3 + s.seed * 5) * 0.25);
+            float size = (0.09f + Features.value("trails", 0) * 0.14f) * (0.7f + s.seed * 0.6f) * (0.5f + 0.5f * a);
+            butterfly(at, size, turn, t * 15 + s.seed * 9, rgb, a);
+        }
+    }
+
+    /** Swords that stay next to the player for as long as the effect is on. */
+    private static void swords(int rgb) {
+        if (mc.player.isInvisible()) return;
+        float delta = mc.getRenderTickCounter().getTickDelta(false);
+        Vec3d me = mc.player.getLerpedPos(delta);
+        float want = mc.player.getYaw(delta);
+        long now = System.currentTimeMillis();
+        // Only the turning is smoothed, so the swords can never fall behind or get lost
+        if (Float.isNaN(swordYaw) || now - swordFrame > 500) swordYaw = want;
+        else swordYaw += net.minecraft.util.math.MathHelper.wrapDegrees(want - swordYaw) * (float) (1 - Math.exp(-(now - swordFrame) / 140.0));
+        swordFrame = now;
+        double yaw = Math.toRadians(swordYaw);
+        Vec3d back = new Vec3d(Math.sin(yaw), 0, -Math.cos(yaw)), right = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
+        float[] v = new float[6];
+        for (int i = 0; i < 6; i++) v[i] = Config.num("swords." + i, SWORD_DEFAULTS[i]);
+        float length = 0.45f + v[0] * 1.1f;
+        double far = 0.6 + v[1] * 1.4, high = 0.4 + v[2] * 1.4, bob = v[3] * 0.25;
+        int count = 1 + Math.round(v[4] * 8);
+        int mode = Features.style("swordSide");
+        double time = now % 1000000 / 1000.0;
+        for (int i = 0; i < count; i++) {
+            int place = mode == 0 ? i % 3 : mode == 1 ? 2 : mode == 2 ? 0 : 1;
+            int rank = mode == 0 ? i / 3 : i;
+            int total = mode == 0 ? (count - place + 2) / 3 : count;
+            double spread = (rank - (total - 1) / 2.0) * (length * 0.45);
+            Vec3d offset = place == 2 ? back.multiply(far).add(right.multiply(spread))
+                    : right.multiply(place == 0 ? far : -far).add(back.multiply(spread));
+            Vec3d at = me.add(offset).add(0, high + Math.sin(time * 2.2 + i * 1.7) * bob, 0);
+            sword(at, length, Math.sin(time * 1.5 + i * 2.1) * 0.08, rgb, v[5]);
+        }
+    }
+
+    /** Comets that fly after the player, also while standing. */
     private static void followers(int rgb, int style) {
         if (history.size() < 2) return;
         float delta = mc.getRenderTickCounter().getTickDelta(false);
@@ -981,68 +1124,62 @@ public final class WorldFx {
         path[0] = mc.player.getLerpedPos(delta);
         int n = 1;
         for (Vec3d p : history) path[n++] = p;
-        int count = 2 + Math.round(Features.value("trails", 4) * (style == 6 ? 8 : 12));
+        int count = 2 + Math.round(Features.value("trails", 4) * 12);
         float scale = 0.6f + Features.value("trails", 0) * 0.9f;
         double height = 0.4 + Features.value("trails", 2) * 1.4;
         double time = System.currentTimeMillis() % 1000000 / 1000.0;
         double yaw = Math.toRadians(mc.player.getYaw(delta));
-        Vec3d back = new Vec3d(Math.sin(yaw), 0, -Math.cos(yaw)), side = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
+        Vec3d back = new Vec3d(Math.sin(yaw), 0, -Math.cos(yaw));
         for (int i = 0; i < count; i++) {
             float[] s = SEEDS[200 + i];
-            if (style == 2) {
-                Vec3d[] p = new Vec3d[18];
-                for (int k = 0; k < p.length; k++) {
-                    double then = time - k * 0.035;
-                    double a = then * (2.2 + s[0] * 1.4) + i * 2.4;
-                    Vec3d at = past(path, 3 + i * 2.5 + k * 0.5);
-                    p[k] = at.add(back.multiply(0.5)).add(Math.cos(a) * (0.5 + s[1] * 0.5),
-                            height + Math.sin(a * 1.3 + i) * 0.45, Math.sin(a) * (0.5 + s[1] * 0.5));
-                }
-                comet(p, 0.11f * scale, rgb, 1f);
-                continue;
+            Vec3d[] p = new Vec3d[18];
+            for (int k = 0; k < p.length; k++) {
+                double then = time - k * 0.035;
+                double a = then * (2.2 + s[0] * 1.4) + i * 2.4;
+                Vec3d at = past(path, 3 + i * 2.5 + k * 0.5);
+                p[k] = at.add(back.multiply(0.5)).add(Math.cos(a) * (0.5 + s[1] * 0.5),
+                        height + Math.sin(a * 1.3 + i) * 0.45, Math.sin(a) * (0.5 + s[1] * 0.5));
             }
-            int column = i % 3 - 1, row = i / 3;
-            Vec3d base = past(path, 3 + row * 4)
-                    .add(back.multiply(0.9 + row * 0.35)).add(side.multiply(column * 0.75 + (s[0] - 0.5) * 0.4));
-            if (style == 5) {
-                Vec3d at = base.add(Math.sin(time * 1.3 + s[1] * 9) * 0.3, height + Math.sin(time * 2.1 + s[2] * 9) * 0.35,
-                        Math.cos(time * 1.1 + s[3] * 9) * 0.3);
-                butterfly(at, 0.17f * scale, yaw + Math.sin(time * 0.9 + i) * 0.6, time * 14 + s[0] * 9, rgb);
-            } else {
-                Vec3d at = base.add(0, height + 0.25 + Math.sin(time * 2 + i * 1.7) * 0.12, 0);
-                sword(at, 0.75f * scale, column * 0.22 + Math.sin(time * 1.5 + i) * 0.08, rgb);
-            }
+            comet(p, 0.11f * scale, rgb, 1f);
         }
     }
 
-    private static void butterfly(Vec3d at, float size, double yaw, double beat, int rgb) {
+    private static void butterfly(Vec3d at, float size, double yaw, double beat, int rgb, float a) {
         Vec3d forward = new Vec3d(-Math.sin(yaw), 0.15, Math.cos(yaw)), side = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
         double flap = 0.25 + Math.sin(beat) * 0.95;
         for (int s = -1; s <= 1; s += 2) {
             Vec3d out = side.multiply(s * Math.cos(flap) * size).add(0, Math.sin(flap) * size, 0);
             Vec3d front = at.add(forward.multiply(size)), rear = at.add(forward.multiply(-size));
             textured("butterfly", new Vec3d[]{front, front.add(out), rear.add(out), rear},
-                    new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha(1f, rgb));
+                    new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha(a, rgb));
         }
-        line(at.add(forward.multiply(size * 0.55)), at.add(forward.multiply(-size * 0.6)), size * 0.12f, 0xFF17131F);
-        sprite("glow", at, size * 1.8f, alpha(0.25f, rgb));
+        line(at.add(forward.multiply(size * 0.55)), at.add(forward.multiply(-size * 0.6)), size * 0.12f, alpha(a, 0x17131F));
+        sprite("glow", at, size * 1.8f, alpha(0.25f * a, rgb));
     }
 
     /** A sword hanging point down, turned towards the camera. */
-    private static void sword(Vec3d at, float length, double tilt, int rgb) {
+    private static void sword(Vec3d at, float length, double tilt, int rgb, float shine) {
         Vec3d flat = new Vec3d(right.x, 0, right.z).normalize();
         Vec3d along = new Vec3d(0, Math.cos(tilt), 0).add(flat.multiply(Math.sin(tilt)));
         Vec3d across = flat.multiply(Math.cos(tilt)).add(0, -Math.sin(tilt), 0).multiply(length / 8);
         Vec3d top = at.add(along.multiply(length / 2)), bottom = at.add(along.multiply(-length / 2));
-        int r = 255 - (255 - (rgb >> 16 & 255)) / 3, g = 255 - (255 - (rgb >> 8 & 255)) / 3, b = 255 - (255 - (rgb & 255)) / 3;
+        int r = 255 - (255 - (rgb >> 16 & 255)) * 4 / 5, g = 255 - (255 - (rgb >> 8 & 255)) * 4 / 5, b = 255 - (255 - (rgb & 255)) * 4 / 5;
         textured("sword", new Vec3d[]{top.subtract(across), top.add(across), bottom.add(across), bottom.subtract(across)},
                 new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, 0xFF000000 | r << 16 | g << 8 | b);
-        sprite("glow", at, length * 0.55f, alpha(0.28f, rgb));
+        sprite("glow", at, length * 0.55f, alpha(shine * 0.6f, rgb));
     }
 
     private static void trails(int rgb) {
         int style = Features.style("trails");
-        if (style == 2 || style == 5 || style == 6) {
+        if (style == 5) {
+            butterflies(rgb);
+            return;
+        }
+        if (style == 6) {
+            swords(rgb);
+            return;
+        }
+        if (style == 2) {
             followers(rgb, style);
             return;
         }

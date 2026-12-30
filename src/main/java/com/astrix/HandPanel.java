@@ -4,10 +4,22 @@ import net.minecraft.client.gui.DrawContext;
 
 /** Settings of Custom Hand, used by both the menu card and the chat popup. */
 final class HandPanel {
-    static final int HEIGHT = 130;
+    private static final int HEIGHT = 130;
+    private boolean open;
+    private int picker = -1;
+    private float hueNow, satNow, valNow;
     private static final String[] TABS = {"Правая", "Левая", "Эффект"};
     private static int tab;
     private int x, y, w, active = -1;
+
+    int height() {
+        return HEIGHT + (tab == 2 && open ? Settings.PICKER : 0);
+    }
+
+    private int color() {
+        if (!Config.text("handfx.rgb", "").isEmpty()) return Config.colorOf("handfx");
+        return java.awt.Color.HSBtoRGB(Config.num("handHue", Config.hue), 0.6f, 1f);
+    }
 
     private String[] labels() {
         if (tab == 0) return new String[]{"Размер", "Смещение X", "Смещение Y", "Смещение Z", "Сила взмаха", "Скор. взмаха"};
@@ -52,19 +64,24 @@ final class HandPanel {
                 continue;
             }
             Draw.text(c, labels[i], x + 8, row, Draw.MUTED);
+            if (tab == 2 && i == 3) {
+                Draw.round(c, x + w - 44, row - 2, 36, 12, 5, open ? 0xFFFFFFFF : 0x66FFFFFF);
+                Draw.round(c, x + w - 43, row - 1, 34, 10, 4, color() | 0xFF000000);
+                continue;
+            }
             if (slider(i)) {
                 int track = w - 100;
                 float v = value(i);
                 Draw.round(c, x + 90, row + 3, track, 4, 2, 0xFF3B3853);
                 Draw.round(c, x + 90, row + 3, track * v, 4, 2, (Config.accent() & 0xFFFFFF) | 0x88000000);
-                int knob = tab == 2 && i == 3 ? java.awt.Color.HSBtoRGB(v, 0.6f, 1f) | 0xFF000000 : 0xFFFFFFFF;
-                Draw.round(c, x + 90 + track * v - 4, row + 1, 8, 8, 4, knob);
+                Draw.round(c, x + 90 + track * v - 4, row + 1, 8, 8, 4, 0xFFFFFFFF);
             } else {
                 boolean on = Config.flag(i == 0 ? "handShader" : "handOutline");
                 Draw.round(c, x + w - 38, row - 1, 28, 12, 6, on ? Config.accent() : 0xFF3B3853);
                 Draw.round(c, x + w - 36 + (on ? 16 : 0), row + 1, 8, 8, 4, 0xFFFFFFFF);
             }
         }
+        if (tab == 2 && open) Settings.palette(c, x + 8, y + HEIGHT, w - 16, hueNow, satNow, valNow);
     }
 
     void click(double mouseX, double mouseY, int button) {
@@ -73,10 +90,35 @@ final class HandPanel {
             tab = Math.max(0, Math.min(2, i));
             return;
         }
+        if (tab == 2 && open && mouseY >= y + HEIGHT - 4) {
+            int top = y + HEIGHT;
+            if (mouseY < top + 10) {
+                int n = (int) Math.floor((mouseX - x - 8) / ((w - 16) / (double) Settings.PRESETS.length));
+                if (n >= 0 && n < Settings.PRESETS.length) {
+                    Config.setColor("handfx.rgb", Settings.PRESETS[n]);
+                    Config.save();
+                    open = false;
+                }
+                return;
+            }
+            if (mouseY >= top + 12 && mouseY < top + 62) picker = 0;
+            else if (mouseY >= top + 64 && mouseY < top + 78) picker = 1;
+            if (picker >= 0) drag(mouseX, mouseY);
+            return;
+        }
         String[] labels = labels();
         for (int i = 0, row = y + 22; i < labels.length; i++, row += 17) {
             if (mouseY < row - 4 || mouseY >= row + 13) continue;
-            if (!slider(i)) {
+            if (tab == 2 && i == 3) {
+                open = !open;
+                if (open) {
+                    int rgb = color();
+                    float[] hsb = java.awt.Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
+                    hueNow = hsb[0];
+                    satNow = hsb[1];
+                    valNow = hsb[2];
+                }
+            } else if (!slider(i)) {
                 if (i == 2) {
                     int n = HandFx.SHADERS.length;
                     int step = mouseX < x + w / 2.0 || button == 1 ? n - 1 : 1;
@@ -85,18 +127,31 @@ final class HandPanel {
                 } else Config.toggle(i == 0 ? "handShader" : "handOutline");
             } else if (button == 0 && mouseX >= x + 84) {
                 active = i;
-                drag(mouseX);
+                drag(mouseX, mouseY);
             }
         }
     }
 
-    void drag(double mouseX) {
-        if (active >= 0) Config.set(key(active), (float) Math.max(0, Math.min(1, (mouseX - x - 90) / (w - 100))));
+    void drag(double mouseX, double mouseY) {
+        if (active >= 0) Config.set(key(active), share((mouseX - x - 90) / (w - 100)));
+        if (picker < 0) return;
+        float across = share((mouseX - x - 8) / (w - 16));
+        if (picker == 1) hueNow = across;
+        else {
+            satNow = across;
+            valNow = 1 - share((mouseY - y - HEIGHT - 12) / 48);
+        }
+        Config.setColor("handfx.rgb", java.awt.Color.HSBtoRGB(hueNow, satNow, valNow));
+    }
+
+    private static float share(double v) {
+        return (float) Math.max(0, Math.min(1, v));
     }
 
     boolean release() {
-        if (active < 0) return false;
+        if (active < 0 && picker < 0) return false;
         active = -1;
+        picker = -1;
         Config.save();
         return true;
     }

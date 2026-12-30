@@ -118,7 +118,7 @@ public final class HandFx {
         GL30.glBindVertexArray(vao);
 
         float hue = Config.num("handHue", Config.hue);
-        int color = java.awt.Color.HSBtoRGB(hue, 0.6f, 1f);
+        int color = Config.text("handfx.rgb", "").isEmpty() ? java.awt.Color.HSBtoRGB(hue, 0.6f, 1f) : Config.colorOf("handfx");
         float pulse = 0.7f + 0.3f * (float) Math.sin(System.currentTimeMillis() / 220.0);
         float thick = (2f + Config.num("handWidth", 0.4f) * 10f) * height / 1080f;
         u1i("depthTex", 0);
