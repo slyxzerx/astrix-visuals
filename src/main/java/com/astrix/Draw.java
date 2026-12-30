@@ -74,7 +74,7 @@ public final class Draw {
 
     /** Blurs whatever is already on screen under a rounded area (coordinates of the current panel). */
     public static void blur(DrawContext c, float x, float y, float w, float h, float radius, float strength) {
-        if (strength < 0.05f) return;
+        if (strength < 0.05f || Config.flag("optimize")) return;
         double s = guiScale();
         c.draw();
         Blur.apply((int) Math.round((originX + x * k) * s), (int) Math.round((originY + y * k) * s),
@@ -125,7 +125,7 @@ public final class Draw {
     /** Shadow fading out on all four sides. */
     public static void shadow(DrawContext c, float w, float h, float radius, float strength, float spread) {
         if (strength < 0.02f) return;
-        int layers = 14;
+        int layers = Config.flag("optimize") ? 4 : 14;
         float corner = radius(w, h, radius);
         for (int i = layers; i >= 1; i--) {
             float d = 1f + spread * i / layers;

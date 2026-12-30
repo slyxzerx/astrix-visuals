@@ -42,7 +42,6 @@ public final class WorldFx {
     private static MinecraftClient mc;
     private static Matrix4f m;
     private static Vec3d camera;
-    private static VertexConsumer quads;
     private static VertexConsumerProvider.Immediate buffers;
     private static Vector3f right, up;
 
@@ -140,7 +139,7 @@ public final class WorldFx {
         Random random = new Random(11);
         for (float[] s : SEEDS) for (int i = 0; i < 4; i++) s[i] = random.nextFloat();
         WorldRenderEvents.AFTER_TRANSLUCENT.register(WorldFx::render);
-        WorldRenderEvents.AFTER_ENTITIES.register(KillFx::render);
+        WorldRenderEvents.AFTER_TRANSLUCENT.register(KillFx::render);
     }
 
     public static void tick(MinecraftClient client) {
@@ -267,24 +266,52 @@ public final class WorldFx {
         if (Config.flag("snowGround")) snow();
         if (Config.flag("footprints")) footprints();
         if (Config.flag("weather")) weather(colour("weather"), time);
-        buffers.draw();
+        flush();
         RenderSystem.depthMask(true);
         Config.use(null);
     }
 
     // ---- primitives (world coordinates) ----
 
-    static void quad(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
-        quads = buffers.getBuffer(RenderLayer.getDebugQuads());
-        vertex(a, ca);
-        vertex(b, cb);
-        vertex(c, cc);
-        vertex(d, cd);
+    /** Coloured geometry is collected and sent once, so thousands of particles cost two draw calls. */
+    private static final class Batch {
+        float[] xyz = new float[3 * 4096];
+        int[] color = new int[4096];
+        int size;
+
+        void add(Vec3d p, int argb) {
+            if (size == color.length) {
+                color = java.util.Arrays.copyOf(color, size * 2);
+                xyz = java.util.Arrays.copyOf(xyz, size * 6);
+            }
+            if (fade < 1f) argb = (int) ((argb >>> 24) * fade) << 24 | (argb & 0xFFFFFF);
+            xyz[size * 3] = (float) (p.x - camera.x);
+            xyz[size * 3 + 1] = (float) (p.y - camera.y);
+            xyz[size * 3 + 2] = (float) (p.z - camera.z);
+            color[size++] = argb;
+        }
+
+        void send(RenderLayer layer) {
+            if (size == 0) return;
+            VertexConsumer out = buffers.getBuffer(layer);
+            for (int i = 0; i < size; i++) out.vertex(m, xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).color(color[i]);
+            size = 0;
+        }
     }
 
-    static void vertex(Vec3d p, int color) {
-        if (fade < 1f) color = (int) ((color >>> 24) * fade) << 24 | (color & 0xFFFFFF);
-        quads.vertex(m, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z)).color(color);
+    private static final Batch solid = new Batch(), light = new Batch();
+
+    static void flush() {
+        solid.send(RenderLayer.getDebugQuads());
+        light.send(RenderLayer.getLightning());
+        buffers.draw();
+    }
+
+    static void quad(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
+        solid.add(a, ca);
+        solid.add(b, cb);
+        solid.add(c, cc);
+        solid.add(d, cd);
     }
 
     static void line(Vec3d a, Vec3d b, float width, int color) {
@@ -324,7 +351,7 @@ public final class WorldFx {
     }
 
     private static void disc(Vec3d c, double r, int inner, int outer) {
-        int n = r < 0.06 ? 8 : r < 0.3 ? 32 : 64; // small particles need fewer sides
+        int n = r < 0.06 ? 6 : r < 0.3 ? 16 : 32; // small particles need fewer sides
         for (int i = 0; i < n; i++) {
             double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
             glow(c, inner, facing(c, a, r), outer, facing(c, b, r), outer, c, inner);
@@ -332,7 +359,7 @@ public final class WorldFx {
     }
 
     private static void halo(Vec3d c, double from, double to, int inner, int outer) {
-        int n = to < 0.06 ? 8 : to < 0.3 ? 32 : 64; // small particles need fewer sides
+        int n = to < 0.06 ? 6 : to < 0.3 ? 16 : 32; // small particles need fewer sides
         for (int i = 0; i < n; i++) {
             double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
             glow(facing(c, a, from), inner, facing(c, a, to), outer, facing(c, b, to), outer, facing(c, b, from), inner);
@@ -502,18 +529,16 @@ public final class WorldFx {
 
     /** Additive quad, visible from both sides: this is what makes the glow. */
     static void glow(Vec3d a, int ca, Vec3d b, int cb, Vec3d c, int cc, Vec3d d, int cd) {
-        quads = buffers.getBuffer(RenderLayer.getLightning());
-        vertex(a, ca);
-        vertex(b, cb);
-        vertex(c, cc);
-        vertex(d, cd);
-        vertex(d, cd);
-        vertex(c, cc);
-        vertex(b, cb);
-        vertex(a, ca);
+        light.add(a, ca);
+        light.add(b, cb);
+        light.add(c, cc);
+        light.add(d, cd);
+        light.add(d, cd);
+        light.add(c, cc);
+        light.add(b, cb);
+        light.add(a, ca);
     }
 
-    /** Bright core with a soft halo on both sides. */
     static void beam(Vec3d a, Vec3d b, float width, int rgb, float strength) {
         beam(a, b, width, width, rgb, strength, strength);
     }
@@ -528,16 +553,6 @@ public final class WorldFx {
             glow(a, alpha(strengthA, 0xFFFFFF), b, alpha(strengthB, 0xFFFFFF),
                     b.add(sb.multiply(widthB * 0.4 * side)), rgb, a.add(sa.multiply(widthA * 0.4 * side)), rgb);
         }
-    }
-
-    /** Height of the ground under a point, so rings climb over blocks. */
-    private static double surface(double x, double y, double z) {
-        for (int down = 1; down >= -4; down--) {
-            net.minecraft.util.math.BlockPos pos = net.minecraft.util.math.BlockPos.ofFloored(x, y + down, z);
-            var shape = mc.world.getBlockState(pos).getCollisionShape(mc.world, pos);
-            if (!shape.isEmpty()) return pos.getY() + shape.getMax(net.minecraft.util.math.Direction.Axis.Y);
-        }
-        return y;
     }
 
     /** The circle you can reach: it changes colour once somebody is close enough to hit. */
@@ -562,12 +577,12 @@ public final class WorldFx {
         double[] radius = new double[5];
         float[] light = new float[5];
         double soft = style == 1 ? thick : thick * 6;
-        radius[0] = style == 3 ? 0 : reach - (style == 1 ? soft : reach * 0.3);
+        radius[0] = style >= 3 ? 0 : reach - (style == 1 ? soft : reach * 0.3);
         radius[1] = reach - thick;
         radius[2] = reach;
         radius[3] = reach + thick;
         radius[4] = reach + soft;
-        light[0] = style == 3 ? a * 0.12f : 0;
+        light[0] = style == 4 ? a * 0.16f : style == 3 ? a * 0.12f : 0;
         light[1] = a * (style == 1 ? 0.3f : 0.55f);
         light[2] = a;
         light[3] = a * (style == 1 ? 0.3f : 0.55f);
@@ -575,7 +590,8 @@ public final class WorldFx {
         Vec3d[][] p = new Vec3d[n + 1][5];
         for (int i = 0; i <= n; i++) {
             double t = Math.PI * 2 * i / n;
-            double y = surface(me.x + Math.cos(t) * reach, me.y, me.z + Math.sin(t) * reach) + 0.015;
+            // One flat ring at the floor you stand on, so a block beside you cannot bend it
+            double y = standing + 0.02;
             for (int k = 0; k < 5; k++) p[i][k] = new Vec3d(me.x + Math.cos(t) * radius[k], y, me.z + Math.sin(t) * radius[k]);
         }
         for (int i = 0; i < n; i++) {
@@ -587,7 +603,7 @@ public final class WorldFx {
                 glow(p[i][k], inner, p[i + 1][k], inner, p[i + 1][k + 1], outer, p[i][k + 1], outer);
             }
             // A light wall above the edge for the neon glow
-            if (style == 0) {
+            if (style == 0 || style == 4) {
                 glow(p[i][2], alpha(a * 0.4f, rgb), p[i + 1][2], alpha(a * 0.4f, rgb), p[i + 1][2].add(0, 0.3, 0), rgb,
                         p[i][2].add(0, 0.3, 0), rgb);
             }
@@ -704,13 +720,6 @@ public final class WorldFx {
         double r = t.getWidth() * (0.6 + Features.value("targetEsp", 0) * 0.8) * (1.35 - 0.35 * fade);
         double time = seconds * (0.3 + Features.value("targetEsp", 1) * 1.4);
         Vec3d middle = at.add(0, h * 0.5, 0);
-
-        // Soft light on the ground under the target
-        for (int i = 0; i < 96; i++) {
-            double a = Math.PI * 2 * i / 96, b = Math.PI * 2 * (i + 1) / 96;
-            Vec3d c = at.add(0, 0.02, 0);
-            glow(c, rgb, around(c, a, r * 1.9), alpha(0.22f, rgb), around(c, b, r * 1.9), alpha(0.22f, rgb), c, rgb);
-        }
 
         switch (Features.style("targetEsp")) {
             case 11 -> {

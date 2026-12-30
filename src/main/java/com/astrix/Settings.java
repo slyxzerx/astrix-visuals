@@ -72,11 +72,12 @@ public final class Settings {
 
     private String[] styles() {
         if (panel == Config.ARMOR) return ARMOR;
+        if (panel == Config.TARGET) return new String[]{"Обычный", "Неоновый"};
         return feature == null ? new String[0] : feature.styles();
     }
 
     private String styleKey() {
-        return panel == Config.ARMOR ? "armor" : feature.key();
+        return panel == Config.ARMOR ? "armor" : panel == Config.TARGET ? "targethud" : feature.key();
     }
 
     private static final java.util.Set<String> COLORED = java.util.Set.of("blockOverlay", "chinaHat", "crosshair", "enchant",

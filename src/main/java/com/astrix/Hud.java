@@ -371,29 +371,43 @@ public final class Hud {
         int id = Config.TARGET;
         open(c, id, 140, 40);
         int back = Config.background(Config.opacity[id]);
+        boolean neon = (int) Config.num("targethud.style", 0) == 1;
+        int glow = Config.accent() & 0xFFFFFF;
+        if (neon) {
+            // Soft light around the panel, then the panel again on top
+            for (int i = 4; i >= 1; i--) Draw.round(c, -i, -i, 140 + i * 2, 40 + i * 2, 6 + i, (60 - i * 11) << 24 | glow);
+            Draw.round(c, -0.7f, -0.7f, 141.4f, 41.4f, 6.7f, 0xFF000000 | glow);
+            Draw.round(c, 0, 0, 140, 40, 6, 0xF5000000 | (back & 0xFFFFFF));
+        }
         Draw.round(c, 5, 5, 30, 30, 7, 0x22FFFFFF);
         if (target instanceof AbstractClientPlayerEntity other) {
             PlayerSkinDrawer.draw(c, other.getSkinTextures(), 8, 8, 24);
-        } else {
+        } else if (!face(c, target, 8, 8)) {
             Images.logo(c, 9, 9, 22, Config.size[id]);
         }
         Draw.text(c, Draw.fit(target.getName().getString(), 96), 40, 7, Draw.WHITE);
         Draw.text(c, String.format(Locale.ROOT, "%.1f HP", shownHp), 40, 18, Draw.MUTED);
+        if (neon) Draw.round(c, 38, 29, 4 + 94 * Math.min(1f, shownHp / max), 8, 4, 0x55000000 | glow);
         Draw.round(c, 40, 31, 94, 4, 2, 0x33FFFFFF);
         Draw.round(c, 40, 31, 94 * Math.min(1f, trailHp / max), 4, 2, 0x88FFFFFF);
         Draw.round(c, 40, 31, 94 * Math.min(1f, shownHp / max), 4, 2, Config.accent());
 
-        ItemStack held = target.getMainHandStack();
-        if (!held.isEmpty()) {
-            List<String> enchants = new ArrayList<>();
-            for (var e : held.getEnchantments().getEnchantmentEntries()) {
-                if (enchants.size() < 4) enchants.add(Enchantment.getName(e.getKey(), e.getIntValue()).getString());
-            }
-            int tall = Math.max(22, 14 + enchants.size() * 10);
-            Draw.round(c, 0, 43, 140, tall, 6, back);
-            c.drawItem(held, 5, 46);
-            Draw.text(c, Draw.fit(held.getName().getString(), 108), 26, 47, Draw.WHITE);
-            for (int i = 0; i < enchants.size(); i++) Draw.text(c, Draw.fit(enchants.get(i), 108), 26, 57 + i * 10, Draw.MUTED);
+        // Only icons, no names: what is held, then the armor from head to feet
+        List<ItemStack> gear = new ArrayList<>();
+        List<net.minecraft.entity.EquipmentSlot> slots = List.of(net.minecraft.entity.EquipmentSlot.MAINHAND,
+                net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+                net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET,
+                net.minecraft.entity.EquipmentSlot.OFFHAND);
+        for (var slot : slots) {
+            ItemStack stack = target.getEquippedStack(slot);
+            if (!stack.isEmpty()) gear.add(stack);
+        }
+        // While the chat is open there is always something to look at
+        if (gear.isEmpty() && editing) gear = List.of(new ItemStack(Items.NETHERITE_SWORD), new ItemStack(Items.NETHERITE_HELMET),
+                new ItemStack(Items.NETHERITE_CHESTPLATE));
+        if (!gear.isEmpty()) {
+            Draw.round(c, 0, 43, 8 + gear.size() * 21, 24, 6, back);
+            for (int i = 0; i < gear.size(); i++) c.drawItem(gear.get(i), 6 + i * 21, 47);
         }
 
         if (target.isUsingItem()) {
@@ -417,6 +431,31 @@ public final class Hud {
             Draw.text(c, left, cx - Draw.width(left) / 2, 36, Draw.WHITE);
         }
         Draw.end(c);
+    }
+
+    /** The face of a common mob, cut from its own texture. */
+    private static boolean face(DrawContext c, LivingEntity e, int x, int y) {
+        var type = e.getType();
+        String texture;
+        int tall = 8, height = 64;
+        if (type == net.minecraft.entity.EntityType.VILLAGER) texture = "villager/villager";
+        else if (type == net.minecraft.entity.EntityType.WANDERING_TRADER) texture = "wandering_trader";
+        else if (type == net.minecraft.entity.EntityType.ZOMBIE) texture = "zombie/zombie";
+        else if (type == net.minecraft.entity.EntityType.SKELETON) {
+            texture = "skeleton/skeleton";
+            height = 32;
+        } else if (type == net.minecraft.entity.EntityType.CREEPER) {
+            texture = "creeper/creeper";
+            height = 32;
+        } else return false;
+        boolean trader = texture.startsWith("villager") || texture.equals("wandering_trader");
+        if (trader) tall = 10;
+        var id = net.minecraft.util.Identifier.ofVanilla("textures/entity/" + texture + ".png");
+        int wide = trader ? 20 : 24, left = x + (24 - wide) / 2;
+        c.drawTexture(RenderLayer::getGuiTextured, id, left, y, 8f, 8f, wide, 24, 8, tall, 64, height, -1);
+        // The villager nose is a separate box in front of the face
+        if (trader) c.drawTexture(RenderLayer::getGuiTextured, id, left + 8, y + 15, 26f, 2f, 5, 9, 2, 4, 64, height, -1);
+        return true;
     }
 
     /** Small red tags with the time left before each visible TNT explodes. */

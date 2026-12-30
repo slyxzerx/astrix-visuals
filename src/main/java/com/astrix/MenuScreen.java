@@ -166,6 +166,7 @@ public class MenuScreen extends Screen {
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
         renderBackground(c, mouseX, mouseY, delta);
+        if (!Config.text("menuDim.rgb", "").isEmpty()) c.fill(0, 0, width, height, 0x99000000 | (Config.colorOf("menuDim") & 0xFFFFFF));
         show();
         animate();
         int accent = Config.accent();
@@ -302,7 +303,7 @@ public class MenuScreen extends Screen {
         Draw.shadow(c, W, H, 12, 0.6f, 18f);
         c.getMatrices().pop();
         Draw.round(c, x, y, W, H, 12, Config.background(0.95f));
-        Draw.round(c, x, y, 44, H, 12, 0x2A000000);
+        Draw.round(c, x, y, 44, H, 12, Config.text("menuSide.rgb", "").isEmpty() ? 0x2A000000 : 0xE6000000 | (Config.colorOf("menuSide") & 0xFFFFFF));
         Images.logo(c, x + 10, y + 8, 24, zoom());
         Draw.text(c, "Astrix", x + 54, y + 10, Draw.WHITE);
         String title = !search.getText().isEmpty() ? "Поиск" : tab == SETTINGS ? "Настройки" : tab == PROFILE ? "Профиль" : TABS[tab];
@@ -374,7 +375,11 @@ public class MenuScreen extends Screen {
             stat(c, x + 181, y + 154, "Друзья", String.valueOf(Config.friends.size()));
             stat(c, x + 308, y + 154, "В игре", (System.currentTimeMillis() - started) / 60000 + " мин");
             button(c, x + 54, y + 206, 140, "Выбрать аватарку", true);
+        } else if (colors) {
+            chip(c, x + 120, y + 14, "Назад", false, 78);
+            colorPage(c, x, y);
         } else {
+            chip(c, x + 120, y + 14, "Цвета меню", false, 78);
             card(c, x + 54, y + 62, W - 64, 108, "Анимация открытия");
             for (int i = 0; i < SIZES.length; i++) {
                 chip(c, x + W - 124 + i * 37, y + 64, SIZE_NAMES[i], (int) Config.num("menuSize", 1) == i, 34);
@@ -500,6 +505,68 @@ public class MenuScreen extends Screen {
     }
 
     private boolean sliding;
+    /** The colour page inside the settings tab, and what is being painted on it. */
+    private boolean colors;
+    private int part, picker = -1;
+    private float hue, sat, val = 1f;
+    private static final String[] PARTS = {"Панель", "Левая полоса", "Фон экрана", "Акцент"};
+    private static final String[] ENTRIES = {"menu.bg", "menuSide.rgb", "menuDim.rgb", "menu.rgb"};
+
+    private int partColor() {
+        if (part == 0) return Config.backOf("menu");
+        if (part == 3) return Config.colorOf("menu");
+        String key = part == 1 ? "menuSide" : "menuDim";
+        return Config.text(key + ".rgb", "").isEmpty() ? 0xFF000000 : Config.colorOf(key);
+    }
+
+    private void choose(int next) {
+        part = next;
+        int rgb = partColor();
+        float[] hsb = java.awt.Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
+        hue = hsb[0];
+        sat = hsb[1];
+        val = hsb[2];
+    }
+
+    private void colorPage(DrawContext c, int x, int y) {
+        for (int i = 0; i < PARTS.length; i++) chip(c, x + 54 + i * 95, y + 66, PARTS[i], part == i, 91);
+        Settings.palette(c, x + 62, y + 100, W - 80, hue, sat, val);
+        button(c, x + 54, y + 200, 140, "Сбросить цвета", false);
+    }
+
+    private void paint(double mouseX, double mouseY) {
+        float across = (float) Math.max(0, Math.min(1, (mouseX - left() - 62) / (W - 80)));
+        if (picker == 1) hue = across;
+        else {
+            sat = across;
+            val = 1 - (float) Math.max(0, Math.min(1, (mouseY - top() - 112) / 48));
+        }
+        Config.setColor(ENTRIES[part], java.awt.Color.HSBtoRGB(hue, sat, val));
+    }
+
+    private void clickColors(double mouseX, double mouseY) {
+        int x = left(), y = top();
+        for (int i = 0; i < PARTS.length; i++) {
+            if (inside(mouseX, mouseY, x + 54 + i * 95, y + 66, 91, 16)) choose(i);
+        }
+        if (inside(mouseX, mouseY, x + 62, y + 96, W - 80, 14)) {
+            int n = (int) ((mouseX - x - 62) / ((W - 80) / (double) Settings.PRESETS.length));
+            if (n >= 0 && n < Settings.PRESETS.length) {
+                Config.setColor(ENTRIES[part], Settings.PRESETS[n]);
+                choose(part);
+                Config.save();
+            }
+        }
+        if (inside(mouseX, mouseY, x + 62, y + 112, W - 80, 48)) picker = 0;
+        else if (inside(mouseX, mouseY, x + 62, y + 164, W - 80, 14)) picker = 1;
+        if (picker >= 0) paint(mouseX, mouseY);
+        if (inside(mouseX, mouseY, x + 54, y + 200, 140, 18)) {
+            for (String entry : ENTRIES) Config.setText(entry, "");
+            choose(part);
+            Config.save();
+        }
+    }
+
 
     private void open(int next) {
         tab = next;
@@ -616,6 +683,12 @@ public class MenuScreen extends Screen {
                 chooseAvatar();
                 return true;
             }
+        } else if (inside(mouseX, mouseY, x + 120, y + 14, 78, 16)) {
+            colors = !colors;
+            if (colors) choose(part);
+            return true;
+        } else if (colors) {
+            clickColors(mouseX, mouseY);
         } else {
             for (int i = 0; i < SIZES.length; i++) {
                 if (inside(mouseX, mouseY, x + W - 124 + i * 37, y + 64, 34, 16)) {
@@ -687,12 +760,17 @@ public class MenuScreen extends Screen {
         double mouseX = localX(screenX), mouseY = localY(screenY);
         if (expanded != null) box(expanded).drag(mouseX, mouseY);
         if (sliding) roundness(mouseX);
+        if (picker >= 0) paint(mouseX, mouseY);
         return super.mouseDragged(mouseX, mouseY, button, deltaX / zoom(), deltaY / zoom());
     }
 
     @Override
     public boolean mouseReleased(double screenX, double screenY, int button) {
         double mouseX = localX(screenX), mouseY = localY(screenY);
+        if (picker >= 0) {
+            picker = -1;
+            Config.save();
+        }
         if (sliding) {
             sliding = false;
             Config.save();

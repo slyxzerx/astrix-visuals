@@ -29,6 +29,7 @@ public class AstrixClient implements ClientModInitializer {
         KeyBinding hud = bind("Astrix: HUD", GLFW.GLFW_KEY_Y);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.currentScreen instanceof net.minecraft.client.gui.screen.TitleScreen) client.setScreen(new MainMenu());
             Extras.tick(client);
             Binds.tick(client);
             Fonts.trim();

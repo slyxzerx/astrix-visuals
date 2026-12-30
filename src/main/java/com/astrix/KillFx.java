@@ -70,12 +70,16 @@ public final class KillFx {
             if (Features.style("killWho") == 0 && (hit == null || now - hit > 10000)) continue;
             int kind = Features.style("killEffect");
             if (kind == 3) {
-                kind = chance.nextInt(9);
-                if (kind == 3) kind = 9;
+                kind = chance.nextInt(10);
+                if (kind == 3) kind = 10;
             }
             dead.add(e);
             ghosts.add(new Ghost(l, e.getPos(), l.bodyYaw, now, kind));
         }
+    }
+
+    private static VertexConsumerProvider consumers() {
+        return MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers();
     }
 
     private static double ease(double v) {
@@ -90,13 +94,15 @@ public final class KillFx {
 
     static void render(WorldRenderContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (ghosts.isEmpty() || mc.world == null || ctx.matrixStack() == null || ctx.consumers() == null) return;
+        if (ghosts.isEmpty() || mc.world == null || ctx.matrixStack() == null) return;
         WorldFx.begin(ctx);
         long now = System.currentTimeMillis();
         double slow = 0.6 + Features.value("killEffect", 1) * 0.8;
         ghosts.removeIf(g -> (now - g.born) / 1000.0 / slow > LENGTH || g.entity.getWorld() != mc.world);
         Config.use("killEffect");
         for (Ghost g : ghosts) draw(mc, ctx, g, (now - g.born) / 1000.0 / slow);
+        // Drawn after water, so nothing behind it gets cut out
+        WorldFx.flush();
         Config.use(null);
     }
 
@@ -114,7 +120,7 @@ public final class KillFx {
         Vec3d pos = g.origin.add(0, y, 0);
         float headYaw = g.yaw + look(t);
 
-        model(mc, ctx.consumers(), ctx.matrixStack(), ctx.camera().getPos(), e, pos, g.yaw, headYaw, shrink, ctx.tickCounter().getTickDelta(false));
+        model(mc, consumers(), ctx.matrixStack(), ctx.camera().getPos(), e, pos, g.yaw, headYaw, shrink, ctx.tickCounter().getTickDelta(false));
 
         boolean angel = g.kind == 0;
         float height = e.getHeight() * shrink, width = e.getWidth() * shrink;
@@ -413,9 +419,9 @@ public final class KillFx {
         recorded.forEach((layer, r) -> {
             for (int i = 0; i + 3 < r.points.size(); i += 4) {
                 Point a = r.points.get(i), b = r.points.get(i + 1), c = r.points.get(i + 2), d = r.points.get(i + 3);
-                for (int x = 0; x < 4; x++) {
-                    for (int y = 0; y < 4; y++) {
-                        double x0 = x / 4.0, x1 = (x + 1) / 4.0, y0 = y / 4.0, y1 = (y + 1) / 4.0;
+                for (int x = 0; x < 2; x++) {
+                    for (int y = 0; y < 2; y++) {
+                        double x0 = x / 2.0, x1 = (x + 1) / 2.0, y0 = y / 2.0, y1 = (y + 1) / 2.0;
                         pieces.add(new Piece(layer, new Point[]{a.mix(b, x0).mix(d.mix(c, x0), y0), a.mix(b, x1).mix(d.mix(c, x1), y0),
                                 a.mix(b, x1).mix(d.mix(c, x1), y1), a.mix(b, x0).mix(d.mix(c, x0), y1)}));
                     }
@@ -476,7 +482,7 @@ public final class KillFx {
                 double age = (dust - limit) * 2.2;
                 if (age < 1) {
                     Vec3d from = g.origin.add(shift).add(mid).add(spin(piece.middle().subtract(mid), axis, angle));
-                    for (int grain = 0; grain < 5; grain++) {
+                    for (int grain = 0; grain < 2; grain++) {
                         int id = i * 5 + grain;
                         double swirl = seed(id) * 6.3 + age * 3;
                         Vec3d p = from.add(Math.cos(swirl) * age * (0.1 + seed(id + 1) * 0.5),
@@ -490,7 +496,7 @@ public final class KillFx {
                 Point[] q = {shape.get(0), shape.get(k), shape.get(k + 1), shape.get(Math.min(k + 2, shape.size() - 1))};
                 Vec3d[] at = new Vec3d[4];
                 for (int j = 0; j < 4; j++) at[j] = g.origin.add(shift).add(mid).add(spin(q[j].p.subtract(mid), axis, angle));
-                emit(ctx.consumers(), m, camera, piece.layer, q, at, shade);
+                emit(consumers(), m, camera, piece.layer, q, at, shade);
             }
         }
     }
@@ -528,6 +534,7 @@ public final class KillFx {
                 part(ctx, g, g.model, Vec3d.ZERO, mid, up, 0, dust, t < 0.12 ? 1 : 0.22, null);
             }
             case 8 -> coffin(ctx, g, t, h, mid, forward, side);
+            case 10 -> spirit(g, t, h);
             default -> glass(ctx, g, t, h, mid, side);
         }
     }
@@ -540,7 +547,7 @@ public final class KillFx {
         float fade = (float) (Math.min(1, t * 3) * (1 - ease((t - 4.2) / 0.8)));
         if (fade > 0) swordsman(feet, side, across, dash, Math.max(0, Math.min(1, (t - 1.95) / 0.45)), false, fade);
         // Sparks circle his feet while he waits
-        for (int i = 0; i < 60 && t < 1.75; i++) {
+        for (int i = 0; i < 24 && t < 1.75; i++) {
             double turn = seed(i) * 6.3 + t * (2 + seed(i + 1)), r = 1.3 - 0.7 * ease(t / 1.7) + seed(i + 2) * 0.4;
             speck(start.add(Math.cos(turn) * r, 0.05 + (seed(i + 3) + t * 0.3) % 1 * 0.6, Math.sin(turn) * r), 0.011,
                     WorldFx.alpha((float) ease(t), 0xFF9A30));
@@ -559,7 +566,7 @@ public final class KillFx {
         embers(ctx, g, Vec3d.ZERO, mid, forward, 0, burn, plane);
         embers(ctx, g, Vec3d.ZERO, mid, forward, 0, burn, plane.multiply(-1));
         float flame = (float) (Math.min(1, (t - 2.1) * 3) * (1 - ease((burn - 0.6) / 0.4)));
-        for (int i = 0; i < 46 && flame > 0.01f; i++) {
+        for (int i = 0; i < 16 && flame > 0.01f; i++) {
             double life = (t * (1.1 + seed(i)) + seed(i + 1)) % 1;
             double a = seed(i + 2) * Math.PI * 2, r = g.entity.getWidth() * 0.55 * seed(i + 3) * (1 - life * 0.6);
             Vec3d p = g.origin.add(Math.cos(a) * r, seed(i + 4) * h * 0.7 + life * 0.8, Math.sin(a) * r);
@@ -637,7 +644,7 @@ public final class KillFx {
                     Point[] q = {shape.get(0), shape.get(k), shape.get(k + 1), shape.get(Math.min(k + 2, shape.size() - 1))};
                     Vec3d[] at = new Vec3d[4];
                     for (int j = 0; j < 4; j++) at[j] = base.add(spin(q[j].p.subtract(mid), axis, angle));
-                    emit(ctx.consumers(), m, camera, piece.layer, q, at, 1);
+                    emit(consumers(), m, camera, piece.layer, q, at, 1);
                     if (melt > 0) {
                         int tint = WorldFx.alpha((float) Math.min(0.6, melt / Math.max(0.05, limit) * 0.6), 0x2A90F0);
                         WorldFx.glow(at[0], tint, at[1], tint, at[2], tint, at[3], tint);
@@ -650,11 +657,11 @@ public final class KillFx {
             Vec3d from = base.add(spin(piece.middle().subtract(mid), axis, angle));
             double fall = Math.min(1, age * 1.7), spread = Math.max(0, age - 0.55);
             double y = from.y + (g.origin.y + 0.02 - from.y) * fall * fall - ease((age - 0.8) / 0.2) * 0.05;
-            for (int grain = 0; grain < 3; grain++) {
+            for (int grain = 0; grain < 1; grain++) {
                 int id = i * 3 + grain;
                 double a = seed(id) * Math.PI * 2, r = 0.02 + spread * (0.3 + seed(id + 1));
                 Vec3d p = new Vec3d(from.x + Math.cos(a) * r, y + seed(id + 2) * 0.08 * (1 - fall), from.z + Math.sin(a) * r);
-                speck(p, 0.014 + seed(id + 3) * 0.018, WorldFx.alpha((float) (0.85 * (1 - age * age)),
+                speck(p, 0.024 + seed(id + 3) * 0.025, WorldFx.alpha((float) (0.85 * (1 - age * age)),
                         seed(id + 4) > 0.75 ? 0xC8F0FF : seed(id + 4) > 0.35 ? 0x3FA8FF : 0x1C6CD0));
             }
         }
@@ -677,7 +684,7 @@ public final class KillFx {
                     Point[] q = {shape.get(0), shape.get(k), shape.get(k + 1), shape.get(Math.min(k + 2, shape.size() - 1))};
                     Vec3d[] at = new Vec3d[4];
                     for (int j = 0; j < 4; j++) at[j] = base.add(spin(q[j].p.subtract(mid), axis, angle));
-                    emit(ctx.consumers(), m, camera, piece.layer, q, at, 1);
+                    emit(consumers(), m, camera, piece.layer, q, at, 1);
                     if (hot) {
                         int glow = WorldFx.alpha((float) ((burn - limit + 0.1) * 7), 0xFF6A10);
                         WorldFx.glow(at[0], glow, at[1], glow, at[2], glow, at[3], glow);
@@ -689,14 +696,13 @@ public final class KillFx {
             if (age >= 1) continue;
             Vec3d from = base.add(spin(piece.middle().subtract(mid), axis, angle));
             int rgb = age < 0.15 ? 0xFFF2B0 : age < 0.45 ? 0xFF8A1E : age < 0.7 ? 0xC03A10 : 0x4A4442;
-            for (int grain = 0; grain < 7; grain++) {
+            for (int grain = 0; grain < 2; grain++) {
                 int id = i * 7 + grain;
                 double swirl = seed(id) * 6.3 + age * 6;
                 Vec3d p = from.add(Math.cos(swirl) * 0.12 * age + (seed(id + 1) - 0.3) * age * 0.9,
                         age * (0.25 + seed(id + 2) * 1.3), Math.sin(swirl) * 0.12 * age + (seed(id + 3) - 0.5) * age * 0.5);
-                double size = (0.004 + seed(id + 4) * 0.008) * (1 - age * 0.5);
+                double size = (0.009 + seed(id + 4) * 0.014) * (1 - age * 0.5);
                 speck(p, size, WorldFx.alpha((float) (1 - age * age), rgb));
-                if (grain == 0 && age < 0.6) WorldFx.sprite("glow", p, (float) size * 4, WorldFx.alpha((float) (0.8 - age), 0xFF7A20));
             }
         }
     }
@@ -940,6 +946,33 @@ public final class KillFx {
                 speck(g.origin.add(Math.cos(turn) * r, Math.max(0.03, puff * (seed(i + 2) * 3) - puff * puff * 2.4), Math.sin(turn) * r),
                         0.012 + seed(i + 3) * 0.022, WorldFx.alpha((float) (1 - puff), 0x6E5A40));
             }
+        }
+    }
+
+    /** The victim becomes a see-through neon blue ghost and floats away. */
+    private static void spirit(Ghost g, double t, double h) {
+        double rise = 0.25 * t + 0.28 * t * t;
+        float a = (float) (Math.min(1, t * 3) * (1 - ease((t - 3.6) / 1.8)));
+        if (a <= 0.01f) return;
+        Vec3d base = g.origin.add(0, rise, 0);
+        int body = WorldFx.alpha(a * 0.28f, 0x38B8FF), edge = WorldFx.alpha(a * 0.5f, 0x9BE8FF);
+        for (int i = 0; i < g.model.size(); i++) {
+            Point[] q = g.model.get(i).q;
+            Vec3d[] at = new Vec3d[4];
+            for (int j = 0; j < 4; j++) {
+                Vec3d p = q[j].p;
+                // The lower part sways like mist
+                double sway = Math.sin(t * 4 + p.y * 5) * 0.05 * Math.max(0, 1 - p.y / h);
+                at[j] = base.add(p.x + sway, p.y, p.z + sway);
+            }
+            WorldFx.glow(at[0], body, at[1], body, at[2], body, at[3], body);
+            if (i % 4 == 0) WorldFx.line(at[0], at[1], 0.008f, edge);
+        }
+        WorldFx.sprite("glow", base.add(0, h * 0.55, 0), 1.1f, WorldFx.alpha(a * 0.35f, 0x40C0FF));
+        for (int i = 0; i < 14; i++) {
+            double life = (t * 0.8 + seed(i)) % 1, turn = seed(i + 1) * Math.PI * 2 + t * 2;
+            speck(base.add(Math.cos(turn) * 0.4, h * 0.5 - life * 1.2, Math.sin(turn) * 0.4), 0.014,
+                    WorldFx.alpha(a * (float) (1 - life), 0xBFF0FF));
         }
     }
 
