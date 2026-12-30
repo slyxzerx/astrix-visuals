@@ -31,6 +31,8 @@ public final class WorldFx {
     private static final List<Mark> jumps = new ArrayList<>();
     private static final float[][] SEEDS = new float[4000][4];
     private static boolean wasOnGround;
+    /** Floor height under the last tick spent standing. */
+    private static double standing;
     private static final ArrayDeque<Vec3d> history = new ArrayDeque<>();
     private record Star(Vec3d pos, long time, float seed) {}
 
@@ -151,7 +153,8 @@ public final class WorldFx {
         KillFx.tick(client);
         long now = System.currentTimeMillis();
         boolean ground = player.isOnGround();
-        if (wasOnGround && !ground && player.getVelocity().y > 0) jumps.add(new Mark(player.getPos(), now));
+        if (wasOnGround && !ground && player.getVelocity().y > 0) jumps.add(new Mark(new Vec3d(player.getX(), standing, player.getZ()), now));
+        if (ground) standing = player.getY();
         wasOnGround = ground;
         if (++ticks % 10 == 0 && (Config.flag("snowGround") || Config.flag("puddles"))) scan(client);
         long stay = (long) (4000 + Features.value("footprints", 0) * 26000);
@@ -237,6 +240,7 @@ public final class WorldFx {
         if (Config.flag("chinaHat") && third) hat(me, colour("chinaHat"), time, delta);
         if (Config.flag("nimb") && third) nimb(me, colour("nimb"), time);
         if (Config.flag("jumpCircle")) jumpCircles(colour("jumpCircle"));
+        if (Config.flag("hitRange")) hitRange();
         if (Config.flag("trails")) trails(colour("trails"));
         if (Config.flag("hitBubble")) bubble(colour("hitBubble"));
         if (Config.flag("particles")) particles(colour("particles"), time);
@@ -507,6 +511,87 @@ public final class WorldFx {
             glow(a, ca, b, cb, b.add(sb.multiply(widthB * 2.5 * side)), rgb, a.add(sa.multiply(widthA * 2.5 * side)), rgb);
             glow(a, alpha(strengthA, 0xFFFFFF), b, alpha(strengthB, 0xFFFFFF),
                     b.add(sb.multiply(widthB * 0.4 * side)), rgb, a.add(sa.multiply(widthA * 0.4 * side)), rgb);
+        }
+    }
+
+    /** Height of the ground under a point, so rings climb over blocks. */
+    private static double surface(double x, double y, double z) {
+        for (int down = 1; down >= -4; down--) {
+            net.minecraft.util.math.BlockPos pos = net.minecraft.util.math.BlockPos.ofFloored(x, y + down, z);
+            var shape = mc.world.getBlockState(pos).getCollisionShape(mc.world, pos);
+            if (!shape.isEmpty()) return pos.getY() + shape.getMax(net.minecraft.util.math.Direction.Axis.Y);
+        }
+        return y;
+    }
+
+    /** The circle you can reach: it changes colour once somebody is close enough to hit. */
+    private static void hitRange() {
+        double reach = mc.player.getEntityInteractionRange();
+        float delta = mc.getRenderTickCounter().getTickDelta(false);
+        Vec3d me = mc.player.getLerpedPos(delta), eye = mc.player.getCameraPosVec(delta);
+        boolean close = false;
+        for (var e : mc.world.getEntities()) {
+            if (e != mc.player && e instanceof net.minecraft.entity.LivingEntity l && l.isAlive() && !l.isInvisible()
+                    && l.getBoundingBox().squaredMagnitude(eye) <= reach * reach) {
+                close = true;
+                break;
+            }
+        }
+        int rgb = Config.colorOf(close ? "hitRange.hit" : "hitRange") & 0xFFFFFF;
+        int style = Features.style("hitRange");
+        double thick = 0.012 + Features.value("hitRange", 0) * 0.07;
+        float a = 0.25f + Features.value("hitRange", 1) * 0.75f;
+        int n = 160;
+        // Radii as shares of the reach, each with its own strength: the neon look is layered light
+        double[] radius = new double[5];
+        float[] light = new float[5];
+        double soft = style == 1 ? thick : thick * 6;
+        radius[0] = style == 3 ? 0 : reach - (style == 1 ? soft : reach * 0.3);
+        radius[1] = reach - thick;
+        radius[2] = reach;
+        radius[3] = reach + thick;
+        radius[4] = reach + soft;
+        light[0] = style == 3 ? a * 0.12f : 0;
+        light[1] = a * (style == 1 ? 0.3f : 0.55f);
+        light[2] = a;
+        light[3] = a * (style == 1 ? 0.3f : 0.55f);
+        light[4] = 0;
+        Vec3d[][] p = new Vec3d[n + 1][5];
+        for (int i = 0; i <= n; i++) {
+            double t = Math.PI * 2 * i / n;
+            double y = surface(me.x + Math.cos(t) * reach, me.y, me.z + Math.sin(t) * reach) + 0.015;
+            for (int k = 0; k < 5; k++) p[i][k] = new Vec3d(me.x + Math.cos(t) * radius[k], y, me.z + Math.sin(t) * radius[k]);
+        }
+        for (int i = 0; i < n; i++) {
+            if (style == 2 && i / 4 % 2 == 1) continue;
+            for (int k = 0; k < 4; k++) {
+                int inner = alpha(light[k], k == 2 ? 0xFFFFFF : rgb), outer = alpha(light[k + 1], k == 1 ? 0xFFFFFF : rgb);
+                if (k == 1) outer = alpha(light[2], rgb);
+                if (k == 2) inner = alpha(light[2], rgb);
+                glow(p[i][k], inner, p[i + 1][k], inner, p[i + 1][k + 1], outer, p[i][k + 1], outer);
+            }
+            // A light wall above the edge for the neon glow
+            if (style == 0) {
+                glow(p[i][2], alpha(a * 0.4f, rgb), p[i + 1][2], alpha(a * 0.4f, rgb), p[i + 1][2].add(0, 0.3, 0), rgb,
+                        p[i][2].add(0, 0.3, 0), rgb);
+            }
+        }
+    }
+
+    /** Seamless glowing strip of constant width through the points. */
+    static void ribbon(Vec3d[] p, float width, int rgb, float strength) {
+        Vec3d[] side = new Vec3d[p.length];
+        for (int i = 0; i < p.length; i++) {
+            Vec3d along = p[Math.min(p.length - 1, i + 1)].subtract(p[Math.max(0, i - 1)]);
+            side[i] = along.crossProduct(camera.subtract(p[i])).normalize().multiply(width);
+        }
+        int core = alpha(strength, 0xFFFFFF), mid = alpha(strength * 0.6f, rgb);
+        for (int i = 0; i + 1 < p.length; i++) {
+            for (int s = -1; s <= 1; s += 2) {
+                glow(p[i], core, p[i + 1], core, p[i + 1].add(side[i + 1].multiply(s)), mid, p[i].add(side[i].multiply(s)), mid);
+                glow(p[i].add(side[i].multiply(s)), mid, p[i + 1].add(side[i + 1].multiply(s)), mid,
+                        p[i + 1].add(side[i + 1].multiply(s * 4)), rgb, p[i].add(side[i].multiply(s * 4)), rgb);
+            }
         }
     }
 
@@ -805,7 +890,7 @@ public final class WorldFx {
             double t = Math.min(1, (System.currentTimeMillis() - j.time) / life);
             double r = max * (1 - Math.pow(1 - t, 3));
             float fade = (float) Math.min(1, (1 - t) * 1.6);
-            Vec3d c = j.pos.add(0, 0.03, 0);
+            Vec3d c = j.pos.add(0, 0.012, 0);
             band(c, r * 0.35, r, rgb, alpha(fade * (style == 2 ? 0.65f : 0.22f), rgb));
             switch (style) {
                 case 1 -> {
@@ -816,14 +901,14 @@ public final class WorldFx {
                 case 3 -> {
                     circle(c, r, 0.012f, rgb, fade, 0);
                     for (int i = 0; i < 12; i++) {
-                        fiveStar(around(c, i * Math.PI / 6 + t * 2, r).add(0, 0.12 + t * 0.4, 0), 0.11f * fade + 0.02f,
+                        fiveStar(around(c, i * Math.PI / 6 + t * 2, r).add(0, 0.02, 0), 0.11f * fade + 0.02f,
                                 t * 6 + i, rgb, fade);
                     }
                 }
                 case 4 -> {
                     circle(c, r, 0.04f, rgb, fade, 0);
-                    circle(c.add(0, 0.25 * t, 0), r * 0.85, 0.02f, rgb, fade * 0.7f, 0);
-                    circle(c.add(0, 0.5 * t, 0), r * 0.7, 0.012f, rgb, fade * 0.4f, 0);
+                    circle(c, r * 0.85, 0.02f, rgb, fade * 0.7f, 0);
+                    circle(c, r * 0.7, 0.012f, rgb, fade * 0.4f, 0);
                 }
                 case 5 -> {
                     circle(c, r, 0.022f, rgb, fade, 0);
@@ -842,7 +927,7 @@ public final class WorldFx {
                 }
                 case 7 -> {
                     ground("textures/fx/runes.png", c, r, t * 1.6, alpha(fade, rgb));
-                    ground("textures/fx/runes.png", c.add(0, 0.012 + t * 0.35, 0), r * 0.55, -t * 2.5, alpha(fade * 0.7f, rgb));
+                    ground("textures/fx/runes.png", c.add(0, 0.004, 0), r * 0.55, -t * 2.5, alpha(fade * 0.7f, rgb));
                 }
                 case 8 -> {
                     ground("textures/fx/mandala.png", c, r, t * 1.2, alpha(fade, rgb));
@@ -869,7 +954,7 @@ public final class WorldFx {
     }
 
     /** Texture lying flat on the ground, turned by the given angle. */
-    private static void ground(String texture, Vec3d c, double half, double angle, int color) {
+    static void ground(String texture, Vec3d c, double half, double angle, int color) {
         VertexConsumer out = buffers.getBuffer(RenderLayer.getGuiTextured(Identifier.of("astrix", texture)));
         float[][] uv = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
         for (int pass = 0; pass < 2; pass++) {

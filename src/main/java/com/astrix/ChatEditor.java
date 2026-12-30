@@ -34,7 +34,7 @@ public final class ChatEditor {
                     if (Config.grid) grid(c, s.width, s.height);
                 }
                 if (dragging >= 0) move(s.width, s.height, mouseX, mouseY);
-                Popup.drag(mouseX);
+                Popup.drag(mouseX, mouseY);
                 HandFx.drag(mouseX, mouseY, s.height);
             });
             ScreenEvents.afterRender(screen).register((s, c, mouseX, mouseY, delta) -> {

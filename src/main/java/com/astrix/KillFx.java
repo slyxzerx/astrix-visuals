@@ -24,7 +24,7 @@ import java.util.WeakHashMap;
 
 /** A killed mob or player grows wings, looks around and flies up into the sky. */
 public final class KillFx {
-    private static final double LENGTH = 4.6;
+    private static final double LENGTH = 5.8;
 
     private static final class Ghost {
         final LivingEntity entity;
@@ -83,6 +83,11 @@ public final class KillFx {
         return v * v * (3 - 2 * v);
     }
 
+    /** Head turn in degrees: left, then right, then straight again. */
+    private static float look(double t) {
+        return (float) (-60 * ease((t - 1.7) / 0.4) + 120 * ease((t - 2.4) / 0.5) - 60 * ease((t - 3.1) / 0.3));
+    }
+
     static void render(WorldRenderContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (ghosts.isEmpty() || mc.world == null || ctx.matrixStack() == null || ctx.consumers() == null) return;
@@ -101,14 +106,13 @@ public final class KillFx {
             return;
         }
         LivingEntity e = g.entity;
-        // Wings open first, then a fast take-off that slows down high up
-        double flight = Math.max(0, Math.min(1, (t - 0.9) / 3.4));
-        double climb = flight;
-        double y = 17 * (1 - Math.pow(1 - flight, 3));
-        float alpha = (float) (1 - ease((t - 3.6) / 0.9));
+        // Lift off, look left and right, then a fast flight up that slows down high above
+        double climb = Math.max(0, Math.min(1, (t - 3.4) / 2.2));
+        double y = 1.3 * ease((t - 0.6) / 1.0) + Math.sin(t * 5) * 0.05 * ease(t - 1) + 17 * (1 - Math.pow(1 - climb, 3));
+        float alpha = (float) (1 - ease((t - 4.8) / 0.8));
         float shrink = 0.35f + 0.65f * alpha;
         Vec3d pos = g.origin.add(0, y, 0);
-        float headYaw = g.yaw;
+        float headYaw = g.yaw + look(t);
 
         model(mc, ctx.consumers(), ctx.matrixStack(), ctx.camera().getPos(), e, pos, g.yaw, headYaw, shrink, ctx.tickCounter().getTickDelta(false));
 
@@ -409,9 +413,9 @@ public final class KillFx {
         recorded.forEach((layer, r) -> {
             for (int i = 0; i + 3 < r.points.size(); i += 4) {
                 Point a = r.points.get(i), b = r.points.get(i + 1), c = r.points.get(i + 2), d = r.points.get(i + 3);
-                for (int x = 0; x < 3; x++) {
-                    for (int y = 0; y < 3; y++) {
-                        double x0 = x / 3.0, x1 = (x + 1) / 3.0, y0 = y / 3.0, y1 = (y + 1) / 3.0;
+                for (int x = 0; x < 4; x++) {
+                    for (int y = 0; y < 4; y++) {
+                        double x0 = x / 4.0, x1 = (x + 1) / 4.0, y0 = y / 4.0, y1 = (y + 1) / 4.0;
                         pieces.add(new Piece(layer, new Point[]{a.mix(b, x0).mix(d.mix(c, x0), y0), a.mix(b, x1).mix(d.mix(c, x1), y0),
                                 a.mix(b, x1).mix(d.mix(c, x1), y1), a.mix(b, x0).mix(d.mix(c, x0), y1)}));
                     }
@@ -469,11 +473,16 @@ public final class KillFx {
             if (shape.size() < 3) continue;
             double limit = seed(i) * 0.8;
             if (dust > limit) {
-                double age = (dust - limit) * 2.5;
+                double age = (dust - limit) * 2.2;
                 if (age < 1) {
-                    Vec3d p = g.origin.add(shift).add(mid).add(spin(piece.middle().subtract(mid), axis, angle))
-                            .add((seed(i + 7) - 0.5) * age * 0.5, age * 0.6, (seed(i + 13) - 0.5) * age * 0.5);
-                    WorldFx.sprite("glow", p, (float) (0.05 * (1 - age * 0.6)), WorldFx.alpha((float) (1 - age), 0xC9B9A0));
+                    Vec3d from = g.origin.add(shift).add(mid).add(spin(piece.middle().subtract(mid), axis, angle));
+                    for (int grain = 0; grain < 5; grain++) {
+                        int id = i * 5 + grain;
+                        double swirl = seed(id) * 6.3 + age * 3;
+                        Vec3d p = from.add(Math.cos(swirl) * age * (0.1 + seed(id + 1) * 0.5),
+                                age * (seed(id + 2) * 0.9 - 0.15) - age * age * 0.25, Math.sin(swirl) * age * (0.1 + seed(id + 3) * 0.5));
+                        speck(p, 0.008 + seed(id + 4) * 0.012, WorldFx.alpha((float) (1 - age), seed(id + 5) > 0.5 ? 0x9C8F80 : 0xC9BCA8));
+                    }
                 }
                 continue;
             }
@@ -486,6 +495,21 @@ public final class KillFx {
         }
     }
 
+    /** A tiny solid grain facing the camera. */
+    private static void speck(Vec3d p, double r, int color) {
+        WorldFx.quad(WorldFx.facing(p, 0, r), color, WorldFx.facing(p, Math.PI / 2, r), color, WorldFx.facing(p, Math.PI, r), color,
+                WorldFx.facing(p, -Math.PI / 2, r), color);
+    }
+
+    /** Soft round cloud that dims what is behind it, like real dust. */
+    private static void puff(Vec3d p, double r, float alpha, int rgb) {
+        int middle = WorldFx.alpha(alpha, rgb), edge = rgb;
+        for (int i = 0; i < 18; i++) {
+            double a = Math.PI * 2 * i / 18, b = Math.PI * 2 * (i + 1) / 18;
+            WorldFx.quad(p, middle, WorldFx.facing(p, a, r), edge, WorldFx.facing(p, b, r), edge, p, middle);
+        }
+    }
+
     // ------------------------------------------------------------------ effects
 
     private static void special(MinecraftClient mc, WorldRenderContext ctx, Ghost g, double t) {
@@ -495,8 +519,9 @@ public final class KillFx {
         double body = Math.toRadians(g.yaw);
         Vec3d forward = new Vec3d(-Math.sin(body), 0, Math.cos(body)), side = new Vec3d(-Math.cos(body), 0, -Math.sin(body));
         switch (g.kind) {
-            case 4, 5 -> slash(ctx, g, t, h, mid, forward, side, g.kind == 5);
-            case 6 -> seal(ctx, g, t, h, mid, side);
+            case 4 -> samurai(ctx, g, t, h, mid, forward, side);
+            case 5 -> slash(ctx, g, t, h, mid, forward, side, true);
+            case 6 -> seal(ctx, g, t, h, mid, forward, side);
             case 7 -> {
                 if (t < 0.4) bolt(g.origin, t);
                 double dust = ease((t - 0.9) / 2.2);
@@ -507,27 +532,134 @@ public final class KillFx {
         }
     }
 
+    /** A cloaked samurai holds his stance, crosses in a single instant and the target burns away. */
+    private static void samurai(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side) {
+        double dash = Math.max(0, Math.min(1, (t - 1.75) / 0.05));
+        Vec3d start = g.origin.add(side.multiply(-2.8)), end = g.origin.add(side.multiply(2.8));
+        Vec3d feet = start.lerp(end, dash), across = forward.multiply(-1);
+        float fade = (float) (Math.min(1, t * 3) * (1 - ease((t - 4.2) / 0.8)));
+        if (fade > 0) {
+            swordsman(feet, side, across, dash, Math.max(0, Math.min(1, (t - 1.95) / 0.45)), false, fade);
+            // The wind picks up as he gathers himself and whips the cloak after the dash
+            double wind = 0.3 + 0.45 * ease(t / 1.7) + (t > 1.75 ? 0.5 * Math.exp(-(t - 1.75) * 1.6) : 0);
+            cloak(new Rig(feet, across, side), dash, t, Math.min(1.1, wind), fade);
+        }
+        // Petals of ash circle his feet while he waits
+        for (int i = 0; i < 60 && t < 1.75; i++) {
+            double turn = seed(i) * 6.3 + t * (2 + seed(i + 1)), r = 1.3 - 0.7 * ease(t / 1.7) + seed(i + 2) * 0.4;
+            speck(start.add(Math.cos(turn) * r, 0.05 + (seed(i + 3) + t * 0.3) % 1 * 0.6, Math.sin(turn) * r), 0.011,
+                    WorldFx.alpha((float) ease(t), 0xD8C8B8));
+        }
+        Vec3d cut = new Vec3d(0, 1, 0).add(side.multiply(0.35)).normalize();
+        if (t > 1.75 && t < 2.45) {
+            float a = (float) (1 - (t - 1.75) / 0.7);
+            WorldFx.ribbon(new Vec3d[]{start.add(0, h * 0.62, 0), g.origin.add(mid), end.add(0, h * 0.38, 0)}, 0.012f, 0xFFF4E0, a);
+        }
+        if (t < 2.35) {
+            part(ctx, g, g.model, Vec3d.ZERO, mid, forward, 0, 0, 1, null);
+            return;
+        }
+        double drop = Math.min(1, (t - 2.35) / 0.75);
+        double burn = Math.max(0, Math.min(1, (t - 2.9) / 2.6));
+        Vec3d top = side.multiply(-0.7 * ease(drop)).add(0, -h * 0.45 * drop * drop, 0);
+        embers(ctx, g, top, mid, forward, 1.3 * drop * drop, burn, cut);
+        Vec3d bottom = side.multiply(0.25 * ease(drop)).add(0, -h * 0.12 * drop, 0);
+        embers(ctx, g, bottom, mid, forward, -0.7 * drop * drop, burn, cut.multiply(-1));
+    }
+
+    /** Cloth hanging from the shoulders; waves run down it and grow towards the hem. */
+    private static void cloak(Rig rig, double dash, double t, double wind, float a) {
+        double run = Math.sin(Math.PI * dash);
+        double crouch = 3.2 * (1 - dash) + 2 * run + 0.6, lean = 0.55 * (1 - dash) + 0.95 * run + 0.12 * dash;
+        double neckY = 12 - crouch + 12 * Math.cos(lean), neckZ = 12 * Math.sin(lean);
+        int cols = 16, rows = 24;
+        Vec3d[][] p = new Vec3d[cols + 1][rows + 1];
+        for (int i = 0; i <= cols; i++) {
+            double u = i * 2.0 / cols - 1;
+            // Torn hem: every strip ends at its own length
+            double length = 23 + 3 * seed(i + 300);
+            for (int j = 0; j <= rows; j++) {
+                double v = j / (double) rows;
+                double wave = Math.sin(v * 8 - t * 11 + u * 2.3) * 3.2 * v * wind + Math.sin(v * 15 - t * 17 - u * 4) * 1.1 * v * wind;
+                double back = 2.4 + neckZ * -0.15 * v + v * length * Math.min(0.95, wind) * 0.9 + wave;
+                double down = v * length * (1 - 0.62 * Math.min(1, wind) * v);
+                double wide = u * (5.2 + v * 4.5) + Math.sin(v * 6 - t * 8 + u) * 1.6 * v * wind;
+                p[i][j] = rig.at(new Vec3d(wide, Math.max(0.3, neckY - 0.5 - down + wave * 0.35), neckZ - back));
+            }
+        }
+        Vec3d light = new Vec3d(0.35, 0.85, 0.4).normalize();
+        for (int i = 0; i < cols; i++) {
+            for (int j = 0; j < rows; j++) {
+                Vec3d n = p[i + 1][j].subtract(p[i][j]).crossProduct(p[i][j + 1].subtract(p[i][j])).normalize();
+                double shade = 0.45 + 0.55 * Math.abs(n.dotProduct(light));
+                int rgb = j >= rows - 2 ? 0xB8863C : 0x5A1420;
+                int color = WorldFx.alpha(a, scaled(rgb, shade));
+                WorldFx.quad(p[i][j], color, p[i + 1][j], color, p[i + 1][j + 1], color, p[i][j + 1], color);
+            }
+        }
+    }
+
+    /** A half of the body burning into tiny sparks that cool to ash and blow away. */
+    private static void embers(WorldRenderContext ctx, Ghost g, Vec3d shift, Vec3d mid, Vec3d axis, double angle, double burn,
+                               Vec3d plane) {
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        Vec3d camera = ctx.camera().getPos(), base = g.origin.add(shift).add(mid);
+        for (int i = 0; i < g.model.size(); i++) {
+            Piece piece = g.model.get(i);
+            List<Point> shape = clip(piece.q, mid, plane);
+            if (shape.size() < 3) continue;
+            double limit = seed(i) * 0.6;
+            if (burn <= limit) {
+                // The edge glows orange just before it catches
+                boolean hot = burn > 0 && burn > limit - 0.1;
+                for (int k = 1; k + 1 < shape.size(); k += 2) {
+                    Point[] q = {shape.get(0), shape.get(k), shape.get(k + 1), shape.get(Math.min(k + 2, shape.size() - 1))};
+                    Vec3d[] at = new Vec3d[4];
+                    for (int j = 0; j < 4; j++) at[j] = base.add(spin(q[j].p.subtract(mid), axis, angle));
+                    emit(ctx.consumers(), m, camera, piece.layer, q, at, 1);
+                    if (hot) {
+                        int glow = WorldFx.alpha((float) ((burn - limit + 0.1) * 7), 0xFF6A10);
+                        WorldFx.glow(at[0], glow, at[1], glow, at[2], glow, at[3], glow);
+                    }
+                }
+                continue;
+            }
+            double age = (burn - limit) * 2.5;
+            if (age >= 1) continue;
+            Vec3d from = base.add(spin(piece.middle().subtract(mid), axis, angle));
+            int rgb = age < 0.15 ? 0xFFF2B0 : age < 0.45 ? 0xFF8A1E : age < 0.7 ? 0xC03A10 : 0x4A4442;
+            for (int grain = 0; grain < 7; grain++) {
+                int id = i * 7 + grain;
+                double swirl = seed(id) * 6.3 + age * 6;
+                Vec3d p = from.add(Math.cos(swirl) * 0.12 * age + (seed(id + 1) - 0.3) * age * 0.9,
+                        age * (0.25 + seed(id + 2) * 1.3), Math.sin(swirl) * 0.12 * age + (seed(id + 3) - 0.5) * age * 0.5);
+                double size = (0.004 + seed(id + 4) * 0.008) * (1 - age * 0.5);
+                speck(p, size, WorldFx.alpha((float) (1 - age * age), rgb));
+                if (grain == 0 && age < 0.6) WorldFx.sprite("glow", p, (float) size * 4, WorldFx.alpha((float) (0.8 - age), 0xFF7A20));
+            }
+        }
+    }
+
     /** An own-design swordsman dashes through the target, which falls apart in two halves. */
     private static void slash(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side,
                               boolean water) {
         double dash = ease((t - 0.8) / 0.18);
         Vec3d start = g.origin.add(side.multiply(-2.6)), end = g.origin.add(side.multiply(2.6));
         float fade = (float) (Math.min(1, t * 4) * (1 - ease((t - 2.2) / 0.6)));
-        if (fade > 0) swordsman(start.lerp(end, dash), side, forward, dash > 0 && dash < 1 ? 1 : t < 0.8 ? 0 : 2, water, fade);
+        if (fade > 0) swordsman(start.lerp(end, dash), side, forward.multiply(-1), dash, Math.max(0, Math.min(1, (t - 1.4) / 0.5)), water, fade);
         int glow = water ? 0x3FB8FF : 0xBFE4FF;
         if (t > 0.8 && t < 1.7) {
             float a = (float) (1 - (t - 0.8) / 0.9);
             Vec3d from = start.add(0, h * 0.55, 0), to = start.lerp(end, dash).add(0, h * 0.55, 0);
             if (water) {
                 for (int wave = 0; wave < 3; wave++) {
-                    Vec3d previous = from;
-                    for (int i = 1; i <= 40; i++) {
-                        double k = i / 40.0;
-                        Vec3d next = from.lerp(to, k).add(forward.multiply(Math.cos(k * 14 + wave * 2.1 + t * 9) * 0.45))
-                                .add(0, Math.sin(k * 14 + wave * 2.1 + t * 9) * 0.45, 0);
-                        WorldFx.beam(previous, next, 0.05f, wave == 0 ? 0xDDF6FF : glow, a);
-                        previous = next;
+                    Vec3d[] p = new Vec3d[60];
+                    for (int i = 0; i < p.length; i++) {
+                        double k = i / 59.0, swell = Math.sin(Math.PI * k) * (0.3 + wave * 0.14);
+                        p[i] = from.lerp(to, k).add(forward.multiply(Math.cos(k * 14 + wave * 2.1 + t * 9) * swell))
+                                .add(0, Math.sin(k * 14 + wave * 2.1 + t * 9) * swell, 0);
                     }
+                    WorldFx.ribbon(p, 0.035f - wave * 0.007f, glow, a);
                 }
             } else {
                 jagged(from, to, 0.22, glow, a, (long) (t * 30));
@@ -551,51 +683,90 @@ public final class KillFx {
         part(ctx, g, g.model, bottom, mid, forward, -0.7 * drop * drop, dust, 1, normal.multiply(-1));
     }
 
-    /** Smooth round-limbed swordsman; pose 0 is the drawing stance, 1 the dash, 2 the finish. */
-    private static void swordsman(Vec3d feet, Vec3d ahead, Vec3d across, int pose, boolean water, float a) {
-        int cloth = water ? 0x123A66 : 0x2B2F45, trim = water ? 0x7FE0E8 : 0xC9D6F2, skin = 0xE2B48C;
-        double low = pose == 0 ? 0.62 : pose == 1 ? 0.7 : 0.9;
-        Vec3d hip = feet.add(0, low, 0), chest = hip.add(ahead.multiply(pose == 2 ? 0.05 : 0.28)).add(0, 0.55, 0);
-        Vec3d head = chest.add(ahead.multiply(0.08)).add(0, 0.34, 0);
-        for (int s = -1; s <= 1; s += 2) {
-            Vec3d knee = feet.add(ahead.multiply(s * 0.34)).add(across.multiply(s * 0.14)).add(0, low * 0.5, 0);
-            Vec3d foot = feet.add(ahead.multiply(s * 0.55 - 0.1)).add(across.multiply(s * 0.16));
-            tube(hip, knee, 0.13, 0.11, cloth, a);
-            tube(knee, foot, 0.11, 0.07, trim, a);
+    /** Local axes of the swordsman; lengths are in skin pixels. */
+    private record Rig(Vec3d feet, Vec3d across, Vec3d ahead) {
+        static final double PX = 0.9375 / 16;
+
+        Vec3d at(Vec3d p) {
+            return feet.add(across.multiply(p.x * PX)).add(0, p.y * PX, 0).add(ahead.multiply(p.z * PX));
         }
-        tube(hip, chest, 0.17, 0.23, cloth, a);
-        tube(chest.add(0, -0.04, 0), chest.add(0, 0.08, 0), 0.24, 0.13, trim, a);
-        tube(head.add(0, -0.15, 0), head.add(0, 0, 0), 0.1, 0.16, skin, a);
-        tube(head, head.add(0, 0.13, 0), 0.17, 0.11, water ? cloth : 0xDDE4F5, a);
-        tube(head.add(0, 0.13, 0), head.add(0, 0.17, 0), 0.11, 0.01, water ? cloth : 0xDDE4F5, a);
-        Vec3d hand = pose == 0 ? hip.add(ahead.multiply(0.2)).add(0, 0.12, 0) : chest.add(ahead.multiply(0.65)).add(0, -0.15, 0);
-        for (int s = -1; s <= 1; s += 2) {
-            Vec3d shoulder = chest.add(across.multiply(s * 0.25));
-            Vec3d elbow = shoulder.lerp(hand, 0.5).add(across.multiply(s * 0.14)).add(0, -0.1, 0);
-            tube(shoulder, elbow, 0.09, 0.075, cloth, a);
-            tube(elbow, hand, 0.075, 0.045, skin, a);
+    }
+
+    private static Vec3d turn(Vec3d p, double pitch, double roll) {
+        Vec3d r = new Vec3d(p.x * Math.cos(roll) - p.y * Math.sin(roll), p.x * Math.sin(roll) + p.y * Math.cos(roll), p.z);
+        return new Vec3d(r.x, r.y * Math.cos(pitch) + r.z * Math.sin(pitch), -r.y * Math.sin(pitch) + r.z * Math.cos(pitch));
+    }
+
+    /**
+     * One box of a Minecraft player model, textured like a skin: it hangs from "joint" by
+     * "from", with size w h d, unfolded at (u, v) of the skin.
+     */
+    private static void cube(Rig rig, Vec3d joint, double pitch, double roll, Vec3d from, int w, int h, int d, int u, int v,
+                             int skin, double grow, int alpha) {
+        Vec3d[] c = new Vec3d[8];
+        for (int i = 0; i < 8; i++) {
+            Vec3d local = from.add((i & 1) == 0 ? -grow : w + grow, (i & 2) == 0 ? -grow : h + grow, (i & 4) == 0 ? -grow : d + grow);
+            c[i] = rig.at(joint.add(turn(local, pitch, roll)));
         }
-        Vec3d point = pose == 0 ? hand.add(ahead.multiply(-0.95)).add(0, -0.25, 0) : hand.add(ahead.multiply(0.9)).add(0, pose == 1 ? 0.1 : -0.5, 0);
-        tube(hand, point, 0.028, 0.004, pose == 0 ? 0x181B28 : 0xF4F8FF, a);
-        // Long scarf streaming behind
-        Vec3d previous = chest.add(0, 0.12, 0);
-        for (int i = 1; i <= 10; i++) {
-            Vec3d next = chest.add(ahead.multiply(-i * 0.11)).add(0, 0.12 + Math.sin(System.currentTimeMillis() / 90.0 - i * 0.7) * 0.05 * i / 3, 0);
-            tube(previous, next, 0.055, 0.045, water ? 0xE8FBFF : 0x6E86D6, a);
-            previous = next;
-        }
+        // corners, then the skin rectangle: front, back, two sides, top, bottom
+        face(c[3], c[2], c[0], c[1], u + d, v + d, w, h, skin, 1.0, alpha);
+        face(c[6], c[7], c[5], c[4], u + 2 * d + w, v + d, w, h, skin, 0.82, alpha);
+        face(c[2], c[6], c[4], c[0], u, v + d, d, h, skin, 0.72, alpha);
+        face(c[7], c[3], c[1], c[5], u + d + w, v + d, d, h, skin, 0.72, alpha);
+        face(c[7], c[6], c[2], c[3], u + d, v, w, d, skin, 1.0, alpha);
+        face(c[1], c[0], c[4], c[5], u + d + w, v, w, d, skin, 0.55, alpha);
+    }
+
+    private static void face(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int u, int v, int w, int h, int skin, double shade, int alpha) {
+        float u0 = (skin * 64 + u) / 128f, u1 = (skin * 64 + u + w) / 128f, v0 = v / 128f, v1 = (v + h) / 128f;
+        int k = (int) (255 * shade);
+        WorldFx.textured("swordsmen", new Vec3d[]{a, b, c, d}, new float[]{u0, u1, u1, u0}, new float[]{v0, v0, v1, v1},
+                alpha << 24 | k << 16 | k << 8 | k);
+    }
+
+    /** An own-design swordsman in a player model; pose runs 0 stance, 1 dash, 2 finish. */
+    private static void swordsman(Vec3d feet, Vec3d ahead, Vec3d across, double dash, double sheathe, boolean water, float a) {
+        Rig rig = new Rig(feet, across, ahead);
+        int skin = water ? 1 : 0, alpha = (int) (255 * a);
+        double run = Math.sin(Math.PI * dash);
+        double crouch = 3.2 * (1 - dash) + 2 * run + 0.6;
+        double lean = 0.55 * (1 - dash) + 0.95 * run + 0.12 * dash;
+        Vec3d hip = new Vec3d(0, 12 - crouch, 0);
+        Vec3d chest = hip.add(0, 12 * Math.cos(lean), 12 * Math.sin(lean));
+        Vec3d neck = chest;
+        // Legs: a deep step in the stance, stretched wide in the dash
+        double front = 0.75 - 0.5 * dash + 0.3 * run, back = -0.75 + 0.45 * dash - 0.45 * run;
+        cube(rig, hip.add(-2, 0, 0), front, 0, new Vec3d(-2, -12, -2), 4, 12, 4, 0, 16, skin, 0, alpha);
+        cube(rig, hip.add(2, 0, 0), back, 0, new Vec3d(-2, -12, -2), 4, 12, 4, 0, 16, skin, 0, alpha);
+        cube(rig, hip, -lean, 0, new Vec3d(-4, 0, -2), 8, 12, 4, 16, 16, skin, 0.05, alpha);
+        cube(rig, neck, -lean * 0.25, 0, new Vec3d(-4, 0, -4), 8, 8, 8, 0, 0, skin, 0, alpha);
+        cube(rig, neck, -lean * 0.25, 0, new Vec3d(-4, 0, -4), 8, 8, 8, 32, 0, skin, 0.5, alpha);
+        // Sword arm sweeps from the hip to straight out in front and past
+        double swing = 0.35 + 1.35 * ease(dash * 1.4) - 0.9 * ease((sheathe) / 1.0);
+        double reach = 0.5 * (1 - dash);
+        Vec3d shoulder = chest.add(-5, -1.5, 0);
+        cube(rig, shoulder, swing, reach, new Vec3d(-2, -10, -2), 4, 12, 4, 40, 16, skin, 0, alpha);
+        cube(rig, chest.add(5, -1.5, 0), 0.5 * (1 - dash) - 0.7 * run, 0.12, new Vec3d(-2, -10, -2), 4, 12, 4, 40, 16, skin, 0, alpha);
+        // Scabbard at the left hip and the blade in the hand
+        tube(rig.at(hip.add(4.5, 1, 4)), rig.at(hip.add(5.5, -2.5, -10)), 0.04, 0.03, water ? 0x0E3040 : 0x1A1D33, a);
+        Vec3d grip = rig.at(shoulder.add(turn(new Vec3d(0, -10, 0), swing, reach)));
+        Vec3d aim = rig.at(shoulder.add(turn(new Vec3d(0, -10, 7), swing + 0.5 - 1.2 * (1 - dash), reach))).subtract(grip).normalize();
+        Vec3d wide = aim.crossProduct(new Vec3d(0.3, 1, 0.3)).normalize().multiply(0.13);
+        Vec3d pommel = grip.subtract(aim.multiply(0.22)), tip = grip.add(aim.multiply(1.15));
+        WorldFx.textured("sword", new Vec3d[]{pommel.subtract(wide), pommel.add(wide), tip.add(wide), tip.subtract(wide)},
+                new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha << 24 | (water ? 0xD8FAFF : 0xE4EEFF));
     }
 
     private static void jagged(Vec3d from, Vec3d to, double spread, int rgb, float a, long roll) {
         Random r = new Random(roll);
-        Vec3d previous = from;
-        for (int i = 1; i <= 14; i++) {
-            Vec3d next = from.lerp(to, i / 14.0);
-            if (i < 14) next = next.add((r.nextDouble() - 0.5) * spread, (r.nextDouble() - 0.5) * spread, (r.nextDouble() - 0.5) * spread);
-            WorldFx.beam(previous, next, 0.035f, rgb, a);
-            WorldFx.beam(previous, next, 0.01f, 0xFFFFFF, a);
-            previous = next;
+        Vec3d[] p = new Vec3d[18];
+        for (int i = 0; i < p.length; i++) {
+            p[i] = from.lerp(to, i / 17.0);
+            if (i > 0 && i < 17) {
+                p[i] = p[i].add((r.nextDouble() - 0.5) * spread, (r.nextDouble() - 0.5) * spread, (r.nextDouble() - 0.5) * spread);
+            }
         }
+        WorldFx.ribbon(p, (float) Math.min(0.05, 0.02 + spread * 0.012), rgb, a);
     }
 
     private static void bolt(Vec3d at, double t) {
@@ -610,28 +781,21 @@ public final class KillFx {
         WorldFx.sprite("glow", at.add(0, 0.6, 0), 3.5f, WorldFx.alpha(a * 0.8f, 0xCFE0FF));
     }
 
-    /** A dark crystal catches the target with chains, pulls it in, drops and crumbles. */
-    private static void seal(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d side) {
-        double drop = ease((t - 2.3) / 0.45);
-        Vec3d home = g.origin.add(side.multiply(1.6)).add(0, h + 0.9, 0);
-        Vec3d at = home.lerp(g.origin.add(side.multiply(1.6)).add(0, 0.42, 0), drop);
-        double grow = ease(t / 0.5), crumble = ease((t - 3.0) / 1.3);
-        double pull = ease((t - 1.2) / 0.9);
-        if (t < 2.15) {
-            double reach = ease((t - 0.45) / 0.5);
-            Vec3d target = g.origin.add(mid).lerp(at, pull);
-            for (int c = 0; c < 4 && reach > 0; c++) {
-                Vec3d previous = at;
-                for (int i = 1; i <= 18; i++) {
-                    double k = i / 18.0 * reach;
-                    double wrap = c * Math.PI / 2 + k * 9 + t * 4;
-                    Vec3d next = at.lerp(target, k).add(Math.cos(wrap) * 0.45 * k * (1 - pull), Math.sin(k * 3.1) * (c - 1.5) * 0.25,
-                            Math.sin(wrap) * 0.45 * k * (1 - pull));
-                    tube(previous, next, i % 2 == 0 ? 0.045 : 0.025, i % 2 == 0 ? 0.025 : 0.045, 0x5B4A78, 1f);
-                    previous = next;
-                }
-            }
-            // The target shrinks on its way into the crystal
+    /** A dark crystal behind the target catches it with tentacles, pulls it in, drops and crumbles. */
+    private static void seal(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side) {
+        Vec3d shift = forward.multiply(-1.7).add(side.multiply(-1.5));
+        double drop = ease((t - 2.9) / 0.4);
+        Vec3d home = g.origin.add(shift).add(0, h * 0.6 + 1.0 + Math.sin(t * 3) * 0.08, 0);
+        Vec3d at = home.lerp(g.origin.add(shift).add(0, 0.55, 0), drop * drop);
+        double grow = ease(t / 0.6), crumble = ease((t - 3.5) / 1.2);
+        double pull = ease((t - 1.9) / 0.85);
+        Vec3d centre = g.origin.add(mid);
+        Vec3d target = centre.lerp(at, pull);
+        float rune = (float) (ease(t / 0.5) * (1 - ease((t - 2.6) / 0.5)));
+        if (rune > 0.02f) {
+            WorldFx.ground("textures/fx/runes.png", g.origin.add(0, 0.02, 0), 1.4, t * 1.5, WorldFx.alpha(rune, 0xA070FF));
+        }
+        if (t < 2.75) {
             double size = 1 - pull * 0.97;
             List<Piece> small = new ArrayList<>(g.model.size());
             for (Piece p : g.model) {
@@ -642,13 +806,37 @@ public final class KillFx {
                 }
                 small.add(new Piece(p.layer, q));
             }
-            part(ctx, g, small, target.subtract(g.origin).subtract(mid), mid, new Vec3d(0, 1, 0), pull * 12, 0, 1 - pull * 0.6, null);
+            part(ctx, g, small, target.subtract(g.origin).subtract(mid), mid, new Vec3d(0, 1, 0), pull * pull * 9, 0, 1 - pull * 0.6, null);
+            for (int i = 0; i < 12; i++) {
+                double delay = 0.35 + seed(i * 3 + 1) * 0.85;
+                double reach = ease((t - delay) / (0.35 + seed(i * 3 + 2) * 0.5));
+                if (reach <= 0) continue;
+                // Each one leaves in its own direction; some go straight, others bend far
+                double turn = i * 2.4 + seed(i) * 1.5, lift = (seed(i + 40) - 0.45) * 2.2;
+                Vec3d out = new Vec3d(Math.cos(turn), lift, Math.sin(turn)).normalize();
+                double bend = i % 3 == 0 ? 0.15 : 0.7 + seed(i + 80) * 1.2;
+                Vec3d start = at.add(out.multiply(0.3));
+                Vec3d end = target.add(out.x * 0.28 * (1 - pull), (seed(i + 9) - 0.5) * h * 0.7 * (1 - pull), out.z * 0.28 * (1 - pull));
+                Vec3d c1 = start.add(out.multiply(bend * 1.5 * (1 - pull * 0.8)));
+                Vec3d c2 = end.add(out.multiply(bend * (1 - pull * 0.8)));
+                Vec3d previous = start;
+                for (int k = 1; k <= 26; k++) {
+                    double u = k / 26.0 * reach, v = 1 - u;
+                    double wave = Math.sin(u * 9 - t * 7 + i * 1.7) * 0.11 * bend * Math.sin(Math.PI * u) * (1 - pull);
+                    Vec3d next = start.multiply(v * v * v).add(c1.multiply(3 * v * v * u)).add(c2.multiply(3 * v * u * u))
+                            .add(end.multiply(u * u * u)).add(wave, wave * 0.7, -wave);
+                    double thick = 0.085 * grow * (1 - (k - 1) / 26.0) + 0.012, thinner = 0.085 * grow * (1 - k / 26.0) + 0.012;
+                    tube(previous, next, thick, thinner, k % 2 == 0 ? 0x3A1C5C : 0x2C1448, 1f);
+                    previous = next;
+                }
+                WorldFx.sprite("glow", previous, 0.09f, WorldFx.alpha(0.9f, 0xC89CFF));
+            }
         }
-        crystal(at, 0.42 * grow * (1 - crumble), t * 1.6 * (1 - drop), (float) (1 - crumble));
-        for (int i = 0; i < 70 && crumble > 0; i++) {
-            double a = seed(i) * Math.PI * 2, r = seed(i + 3) * 0.7 * crumble;
-            WorldFx.sprite("glow", at.add(Math.cos(a) * r, seed(i + 5) * crumble * 0.9 - 0.3, Math.sin(a) * r), 0.05f,
-                    WorldFx.alpha((float) (1 - crumble), 0x9A86C8));
+        crystal(at, 0.55 * grow * (1 - crumble), t * 1.6 * (1 - drop), (float) (1 - crumble));
+        for (int i = 0; i < 500 && crumble > 0 && crumble < 1; i++) {
+            double a = seed(i) * Math.PI * 2, r = seed(i + 3) * (0.25 + 0.8 * crumble);
+            speck(at.add(Math.cos(a) * r, (seed(i + 5) - 0.5) * 1.2 * (1 - crumble) - 0.5 * crumble, Math.sin(a) * r),
+                    0.008 + seed(i + 7) * 0.014, WorldFx.alpha((float) (1 - crumble), seed(i + 8) > 0.5 ? 0x6A4A9A : 0x2A1844));
         }
     }
 
@@ -697,9 +885,9 @@ public final class KillFx {
             Vec3d a0 = c.add(forward.multiply(shape[i][0] * wide)), a1 = c.add(forward.multiply(shape[i + 1][0] * wide));
             Vec3d w0 = side.multiply(shape[i][1] * wide), w1 = side.multiply(shape[i + 1][1] * wide);
             Vec3d lift = new Vec3d(0, 0.55, 0);
-            slab(a0.add(w0), a1.add(w1), a1.add(w1).add(lift), a0.add(w0).add(lift), 0x4A2A14, a);
-            slab(a0.subtract(w0), a1.subtract(w1), a1.subtract(w1).add(lift), a0.subtract(w0).add(lift), 0x3C2210, a);
-            slab(a0.add(w0).add(lift), a1.add(w1).add(lift), a1.subtract(w1).add(lift), a0.subtract(w0).add(lift), 0x6B3E1E, a);
+            slab(a0.add(w0), a1.add(w1), a1.add(w1).add(lift), a0.add(w0).add(lift), 0.85, a);
+            slab(a0.subtract(w0), a1.subtract(w1), a1.subtract(w1).add(lift), a0.subtract(w0).add(lift), 0.62, a);
+            slab(a0.add(w0).add(lift), a1.add(w1).add(lift), a1.subtract(w1).add(lift), a0.subtract(w0).add(lift), 1.0, a);
             for (int s = -1; s <= 1; s += 2) {
                 tube(a0.add(w0.multiply(s)).add(lift), a1.add(w1.multiply(s)).add(lift), 0.035, 0.035, 0xC89A45, a);
                 tube(a0.add(w0.multiply(s)), a1.add(w1.multiply(s)), 0.035, 0.035, 0xC89A45, a);
@@ -707,7 +895,7 @@ public final class KillFx {
         }
         for (int end = 0; end <= 2; end += 2) {
             Vec3d at = c.add(forward.multiply(shape[end][0] * wide)), w = side.multiply(shape[end][1] * wide);
-            slab(at.add(w), at.subtract(w), at.subtract(w).add(0, 0.55, 0), at.add(w).add(0, 0.55, 0), 0x52301A, a);
+            slab(at.add(w), at.subtract(w), at.subtract(w).add(0, 0.55, 0), at.add(w).add(0, 0.55, 0), 0.75, a);
         }
         Vec3d lid = c.add(0, 0.58, 0);
         tube(lid.add(forward.multiply(-0.35 * wide)), lid.add(forward.multiply(0.65 * wide)), 0.045, 0.045, 0xE8C15A, a);
@@ -715,17 +903,25 @@ public final class KillFx {
                 lid.add(forward.multiply(0.3 * wide)).add(side.multiply(0.25 * wide)), 0.045, 0.045, 0xE8C15A, a);
         double puff = (t - 0.75) / 0.9;
         if (puff > 0 && puff < 1) {
-            for (int i = 0; i < 60; i++) {
-                double turn = i * Math.PI * 2 / 60, r = 0.5 + ease(puff) * (1.2 + seed(i));
-                WorldFx.sprite("glow", g.origin.add(Math.cos(turn) * r, 0.1 + seed(i + 2) * puff * 0.6, Math.sin(turn) * r), 0.16f,
-                        WorldFx.alpha((float) (1 - puff) * 0.7f, 0xB5A58C));
+            for (int i = 0; i < 46; i++) {
+                double turn = i * 2.4, r = 0.4 + ease(puff) * (0.8 + seed(i) * 1.8);
+                puff(g.origin.add(Math.cos(turn) * r, 0.15 + seed(i + 2) * puff * 0.9, Math.sin(turn) * r), 0.25 + puff * 0.45,
+                        (float) (1 - puff) * 0.45f, 0xA3947C);
+            }
+            for (int i = 0; i < 220; i++) {
+                double turn = seed(i) * Math.PI * 2, r = 0.5 + puff * (1 + seed(i + 1) * 2.5);
+                speck(g.origin.add(Math.cos(turn) * r, Math.max(0.03, puff * (seed(i + 2) * 3) - puff * puff * 2.4), Math.sin(turn) * r),
+                        0.012 + seed(i + 3) * 0.022, WorldFx.alpha((float) (1 - puff), 0x6E5A40));
             }
         }
     }
 
-    private static void slab(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int rgb, float alpha) {
-        int color = WorldFx.alpha(alpha, rgb), shade = WorldFx.alpha(alpha, scaled(rgb, 0.7));
-        WorldFx.quad(a, shade, b, shade, c, color, d, color);
+    /** A wooden board cut from the plank part of the texture. */
+    private static void slab(Vec3d a, Vec3d b, Vec3d c, Vec3d d, double shade, float alpha) {
+        float wide = (float) Math.min(1, a.distanceTo(b) / 2.4), tall = (float) Math.min(0.5, a.distanceTo(d) / 4);
+        int k = (int) (255 * shade);
+        WorldFx.textured("swordsmen", new Vec3d[]{a, b, c, d}, new float[]{0, wide, wide, 0},
+                new float[]{0.5f, 0.5f, 0.5f + tall, 0.5f + tall}, (int) (255 * alpha) << 24 | k << 16 | k << 8 | k);
     }
 
     /** The target turns to glass, tries to fly, falls and shatters into 7 to 12 pieces. */

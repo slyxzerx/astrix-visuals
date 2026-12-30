@@ -51,10 +51,11 @@ public final class Draw {
     }
 
     public static int width(String s) {
-        return Fonts.width(s, (float) (guiScale() * k));
+        return Fonts.width(Lang.t(s), (float) (guiScale() * k));
     }
 
     public static void text(DrawContext c, String s, int x, int y, int color) {
+        s = Lang.t(s);
         float scale = (float) (guiScale() * k);
         // Dark text sits on accent buttons and gets no glow
         if (Config.flag("glow") && (color & 0xFFFFFF) != 0x100C24) {
@@ -65,6 +66,7 @@ public final class Draw {
     }
 
     public static String fit(String s, int max) {
+        s = Lang.t(s);
         if (width(s) <= max) return s;
         while (s.length() > 1 && width(s + "…") > max) s = s.substring(0, s.length() - 1);
         return s + "…";
@@ -83,6 +85,16 @@ public final class Draw {
     /** Rounded rectangle drawn in real screen pixels with smoothed corners. */
     public static void round(DrawContext c, float x, float y, float w, float h, float radius, int color) {
         raw(c, x, y, w, h, radius(w, h, radius), color);
+    }
+
+    /** Smooth rectangle fading from the top colour to the bottom one, in real screen pixels. */
+    public static void gradient(DrawContext c, float x, float y, float w, float h, int top, int bottom) {
+        double s = guiScale() * k;
+        c.getMatrices().push();
+        c.getMatrices().scale((float) (1 / s), (float) (1 / s), 1f);
+        c.fillGradient((int) Math.round(x * s), (int) Math.round(y * s), (int) Math.round((x + w) * s),
+                (int) Math.round((y + h) * s), top, bottom);
+        c.getMatrices().pop();
     }
 
     /** Applies the user's rounding setting; dots and pills keep their shape. */

@@ -219,18 +219,13 @@ public final class Hud {
                     1f - (System.currentTimeMillis() - Combat.hitTime) / 3000f);
         }
 
-        if (Config.flag("hitRange") && System.currentTimeMillis() - Combat.hitTime < 1500) {
-            String text = String.format(Locale.ROOT, "%.2f м", Combat.range);
-            Draw.text(c, text, c.getScaledWindowWidth() / 2 - Draw.width(text) / 2, c.getScaledWindowHeight() / 2 + 10, Config.accent());
-        }
-
         float threshold = 4f + Features.value("lowHp", 0) * 10f;
         if (Config.flag("lowHp") && player.getHealth() <= threshold) {
             float strength = 0.3f + Features.value("lowHp", 1) * 0.7f;
             if (Features.style("lowHp") == 1) strength *= 0.55f + 0.45f * (float) Math.sin(System.currentTimeMillis() / 180.0);
             int w = c.getScaledWindowWidth();
             int h = c.getScaledWindowHeight();
-            int rgb = java.awt.Color.HSBtoRGB(Config.hueOf("lowHp"), 0.875f, 1f) & 0xFFFFFF;
+            int rgb = Config.colorOf("lowHp") & 0xFFFFFF;
             for (int i = 0; i < 24; i++) {
                 int color = ((int) (strength * 90 * (1 - i / 24f)) << 24) | rgb;
                 c.fill(i * 2, 0, i * 2 + 2, h, color);

@@ -43,6 +43,7 @@ public final class Popup {
         c.getMatrices().push();
         c.getMatrices().translate(0f, 0f, 400f);
         Draw.begin(c, x, y, S);
+        Config.use(panel < 0 ? "hand" : "p" + panel);
         Draw.rounding(Config.num("round" + look, Config.num("round", 0.5f)));
         Draw.blur(c, 0, 0, W, height(), 9, Config.blur[look]);
         Draw.round(c, 0, 0, W, height(), 9, Config.background(Config.opacity[look]));
@@ -67,8 +68,8 @@ public final class Popup {
         return true;
     }
 
-    public static void drag(double mouseX) {
-        if (settings != null) settings.drag((mouseX - x) / S);
+    public static void drag(double mouseX, double mouseY) {
+        if (settings != null) settings.drag((mouseX - x) / S, (mouseY - y) / S);
     }
 
     public static boolean release() {

@@ -22,12 +22,12 @@ import java.util.Random;
 public class MenuScreen extends Screen {
     private static final int W = 440;
     private static final int H = 276;
-    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "World Customizer", "Weather", "Removals", "Friends", "Configs"};
-    private static final String[] ICONS = {"visuals", "hud", "utilities", "", "", "", "friends", "configs"};
+    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends", "Configs"};
+    private static final String[] ICONS = {"visuals", "hud", "utilities", "friends"};
     private static final String[] ANIMATIONS = {"Зум", "Слева", "Снизу", "Сборка из частей", "Молния",
             "Чёрная дыра", "Антиматерия", "Глитч", "Без анимации"};
-    private static final int FRIENDS = 6, CONFIGS = 7, SETTINGS = 8, PROFILE = 9;
-    private static final int CELL = 187, HEAD = 29, LIST_TOP = 64, LIST_BOTTOM = 260;
+    private static final int FRIENDS = 3, CONFIGS = 4, SETTINGS = 5, PROFILE = 6;
+    private static final int CELL = 187, HEAD = 29, LIST_TOP = 42, LIST_BOTTOM = 260;
     private static final long started = System.currentTimeMillis();
     private String note = "";
     private static int tab = 0;
@@ -56,7 +56,7 @@ public class MenuScreen extends Screen {
 
     @Override
     protected void init() {
-        search = new TextFieldWidget(textRenderer, left() + W - 160, top() + 40, 150, 18, Text.literal("Поиск"));
+        search = new TextFieldWidget(textRenderer, left() + 180, top() + 11, 86, 18, Text.literal("Поиск"));
         search.setChangedListener(text -> scrollTarget = 0);
         friend = new TextFieldWidget(textRenderer, left() + 54, top() + 66, 274, 18, Text.literal("Ник друга"));
         friend.setMaxLength(16);
@@ -238,7 +238,7 @@ public class MenuScreen extends Screen {
         c.getMatrices().translate(x, y, 0f);
         Draw.shadow(c, W, H, 12, 0.6f, 18f);
         c.getMatrices().pop();
-        Draw.round(c, x, y, W, H, 12, 0xF20E0D1A);
+        Draw.round(c, x, y, W, H, 12, Config.background(0.95f));
         Draw.round(c, x, y, 44, H, 12, 0x2A000000);
         Images.logo(c, x + 10, y + 8, 24, 1f);
         Draw.text(c, "Astrix", x + 54, y + 10, Draw.WHITE);
@@ -247,23 +247,29 @@ public class MenuScreen extends Screen {
 
         String name = client.getSession().getUsername();
         Images.avatar(c, x + W - 34, y + 8, 24);
-        Draw.text(c, name, x + W - 40 - Draw.width(name), y + 11, Draw.WHITE);
-        Draw.text(c, "ID: " + name, x + W - 40 - Draw.width("ID: " + name), y + 22, Draw.MUTED);
-
+        int nick = x + W - 40 - Draw.width(name);
+        Draw.text(c, name, nick, y + 16, Draw.WHITE);
+        Draw.round(c, nick - 30, y + 12, 24, 16, 6, inside(mouseX, mouseY, nick - 30, y + 12, 24, 16) ? 0x44FFFFFF : 0x1CFFFFFF);
+        String language = Lang.english() ? "EN" : "RU";
+        Draw.text(c, language, nick - 18 - Draw.width(language) / 2, y + 16, Draw.WHITE);
+        boolean configs = tab == CONFIGS;
+        Draw.round(c, nick - 54, y + 10, 20, 20, 6, configs ? (accent & 0xFFFFFF) | 0x77000000
+                : inside(mouseX, mouseY, nick - 54, y + 10, 20, 20) ? 0x44FFFFFF : 0x1CFFFFFF);
+        for (int i = 0; i < 3; i++) Draw.round(c, nick - 49, y + 15 + i * 4.3f, 10, 1.5f, 0.7f, Draw.WHITE);
+        search.setX(nick - 146);
+        search.setY(y + 11);
         int hovered = -1;
-        for (int i = 0; i < TABS.length; i++) {
-            int ty = y + 39 + i * 25;
-            if (inside(mouseX, mouseY, x + 10, ty, 24, 24)) hovered = i;
-            if (i == tab || hovered == i) Draw.round(c, x + 10, ty, 24, 24, 8, (accent & 0xFFFFFF) | (i == tab ? 0x66000000 : 0x33000000));
-            int tint = i == tab ? -1 : Draw.MUTED;
-            if (ICONS[i].isEmpty()) icon(c, i, x + 22, ty + 12, tint);
-            else Images.icon(c, ICONS[i], x + 14, ty + 4, 16, tint);
+        for (int i = 0; i < ICONS.length; i++) {
+            int ty = y + 40 + i * 30;
+            if (inside(mouseX, mouseY, x + 9, ty, 26, 26)) hovered = i;
+            if (i == tab || hovered == i) Draw.round(c, x + 9, ty, 26, 26, 8, (accent & 0xFFFFFF) | (i == tab ? 0x66000000 : 0x33000000));
+            Images.icon(c, ICONS[i], x + 13, ty + 4, 18, i == tab ? -1 : Draw.MUTED);
         }
         boolean gear = inside(mouseX, mouseY, x + 9, y + H - 34, 26, 26);
         if (gear || tab == SETTINGS) Draw.round(c, x + 9, y + H - 34, 26, 26, 8, (accent & 0xFFFFFF) | 0x44000000);
         Images.icon(c, "settings", x + 13, y + H - 30, 18, tab == SETTINGS || gear ? -1 : Draw.MUTED);
 
-        field(c, search, "Поиск модуля...");
+        field(c, search, "Поиск...");
         if (listing()) {
             list(c, mouseX, mouseY);
             Draw.text(c, "ЛКМ: вкл/выкл   ПКМ или значок: настройки", x + 54, y + H - 12, Draw.MUTED);
@@ -282,7 +288,7 @@ public class MenuScreen extends Screen {
             }
         } else if (tab == CONFIGS) {
             field(c, config, "Имя конфига...");
-            button(c, x + 336, y + 66, 94, "Сохранить", true);
+            button(c, x + 336, y + 66, 94, "Создать", true);
             List<String> names = Config.profileNames();
             for (int i = 0; i < Math.min(7, names.size()); i++) {
                 int fy = y + 90 + i * 22;
@@ -295,12 +301,12 @@ public class MenuScreen extends Screen {
             }
             button(c, x + 54, y + 246, 140, "Импорт из буфера", false);
             Draw.text(c, note, x + 202, y + 251, Draw.MUTED);
-            if (names.isEmpty()) Draw.text(c, "Введите имя и нажмите «Сохранить»", x + 54, y + 92, Draw.MUTED);
+            if (names.isEmpty()) Draw.text(c, "Введите имя и нажмите «Создать»", x + 54, y + 92, Draw.MUTED);
         } else if (tab == PROFILE) {
             Draw.round(c, x + 54, y + 64, W - 64, 82, 10, 0x14FFFFFF);
             Images.avatar(c, x + 66, y + 73, 64);
             Draw.text(c, name, x + 142, y + 80, Draw.WHITE);
-            Draw.text(c, "ID для друзей: " + name, x + 142, y + 94, Draw.MUTED);
+            Draw.text(c, "Ник: " + name, x + 142, y + 94, Draw.MUTED);
             Draw.text(c, "Конфиг: " + Config.text("profile", "не выбран"), x + 142, y + 108, accent);
             stat(c, x + 54, y + 154, "Удары", String.valueOf(Combat.hits));
             stat(c, x + 181, y + 154, "Друзья", String.valueOf(Config.friends.size()));
@@ -329,25 +335,9 @@ public class MenuScreen extends Screen {
         Draw.text(c, "by: slyxzerx", x + W - 10 - Draw.width("by: slyxzerx"), y + H - 12, Config.accent());
         if (hovered >= 0 || gear) {
             String label = gear ? "Настройки" : TABS[hovered];
-            int ty = gear ? y + H - 30 : y + 42 + hovered * 25;
+            int ty = gear ? y + H - 30 : y + 44 + hovered * 30;
             Draw.round(c, x - Draw.width(label) - 14, ty, Draw.width(label) + 12, 18, 6, 0xF6141226);
             Draw.text(c, label, x - Draw.width(label) - 8, ty + 5, Draw.WHITE);
-        }
-    }
-
-    /** Globe, cloud and "off" signs, drawn smoothly instead of using pictures. */
-    private static void icon(DrawContext c, int which, int x, int y, int color) {
-        if (which == Features.WORLD) {
-            Draw.ring(c, x, y, 7, 1.3f, color);
-            Draw.round(c, x - 7, y - 0.6f, 14, 1.2f, 0, color);
-            Draw.round(c, x - 0.6f, y - 7, 1.2f, 14, 0, color);
-        } else if (which == Features.WEATHER) {
-            Draw.round(c, x - 7, y - 3, 14, 6, 3, color);
-            Draw.round(c, x - 4, y - 7, 8, 8, 4, color);
-            for (int i = -1; i <= 1; i++) Draw.round(c, x + i * 4 - 0.8f, y + 5, 1.6f, 3, 0.8f, color);
-        } else {
-            Draw.ring(c, x, y, 7, 1.5f, color);
-            for (int i = -4; i <= 4; i++) Draw.round(c, x + i - 0.8f, y + i - 0.8f, 1.6f, 1.6f, 0.8f, color);
         }
     }
 
@@ -370,7 +360,7 @@ public class MenuScreen extends Screen {
         int x = input.getX(), y = input.getY(), w = input.getWidth();
         boolean focused = input.isFocused();
         Draw.round(c, x, y, w, 18, 9, focused ? (Config.accent() & 0xFFFFFF) | 0x55000000 : 0x1CFFFFFF);
-        Draw.round(c, x + 1, y + 1, w - 2, 16, 8, 0xF2141226);
+        Draw.round(c, x + 1, y + 1, w - 2, 16, 8, Config.background(0.95f));
         String text = input.getText();
         String before = text.substring(0, Math.min(input.getCursor(), text.length()));
         while (Draw.width(before) > w - 20) before = before.substring(1);
@@ -409,8 +399,10 @@ public class MenuScreen extends Screen {
             boolean gear = inside(mouseX, mouseY, cx + CELL - 56, cy + 6, 17, 17);
             if (gear || f == expanded) Draw.round(c, cx + CELL - 56, cy + 6, 17, 17, 6, (accent & 0xFFFFFF) | 0x44000000);
             Images.icon(c, "settings", cx + CELL - 53, cy + 9, 11, gear || f == expanded ? -1 : Draw.MUTED);
-            Draw.round(c, cx + CELL - 34, cy + 9, 26, 11, 5.5f, on ? accent : 0xFF3B3853);
-            Draw.round(c, cx + CELL - 32 + (on ? 15 : 0), cy + 11, 7, 7, 3.5f, 0xFFFFFFFF);
+            if (Features.children(f.key()) == null) {
+                Draw.round(c, cx + CELL - 34, cy + 9, 26, 11, 5.5f, on ? accent : 0xFF3B3853);
+                Draw.round(c, cx + CELL - 32 + (on ? 15 : 0), cy + 11, 7, 7, 3.5f, 0xFFFFFFFF);
+            }
             if (cell.height() > HEAD) {
                 c.enableScissor(cx, cy + HEAD, cx + CELL, cy + cell.height());
                 Draw.round(c, cx + 8, cy + HEAD - 1, CELL - 16, 1, 0, 0x22FFFFFF);
@@ -459,12 +451,21 @@ public class MenuScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         int x = left();
         int y = top();
-        if (inside(mouseX, mouseY, x + W - 140, y + 6, 134, 30)) {
+        int nick = x + W - 40 - Draw.width(client.getSession().getUsername());
+        if (inside(mouseX, mouseY, nick - 30, y + 12, 24, 16)) {
+            Lang.toggle();
+            return true;
+        }
+        if (inside(mouseX, mouseY, nick - 54, y + 10, 20, 20)) {
+            open(CONFIGS);
+            return true;
+        }
+        if (inside(mouseX, mouseY, nick, y + 6, x + W - 8 - nick, 30)) {
             open(PROFILE);
             return true;
         }
-        for (int i = 0; i < TABS.length; i++) {
-            if (inside(mouseX, mouseY, x + 10, y + 39 + i * 25, 24, 24)) {
+        for (int i = 0; i < ICONS.length; i++) {
+            if (inside(mouseX, mouseY, x + 9, y + 40 + i * 30, 26, 26)) {
                 open(i);
                 return true;
             }
@@ -482,7 +483,7 @@ public class MenuScreen extends Screen {
                         box(f).click(mouseX, mouseY, button);
                     } else if (button == 0 && inside(mouseX, mouseY, cell.x() + CELL - 74, cell.y() + 6, 17, 17)) {
                         binding = binding == f ? null : f;
-                    } else if (button == 1 || inside(mouseX, mouseY, cell.x() + CELL - 56, cell.y() + 6, 17, 17)) {
+                    } else if (button == 1 || Features.children(f.key()) != null || inside(mouseX, mouseY, cell.x() + CELL - 56, cell.y() + 6, 17, 17)) {
                         expanded = expanded == f ? null : f;
                     } else if (button == 0) {
                         f.toggle();
@@ -515,6 +516,11 @@ public class MenuScreen extends Screen {
             }
             if (inside(mouseX, mouseY, x + 336, y + 66, 94, 18)) {
                 String wanted = config.getText().trim();
+                if (wanted.isEmpty()) {
+                    int n = 1;
+                    while (Config.profileNames().contains("Config " + n)) n++;
+                    wanted = "Config " + n;
+                }
                 if (wanted.matches("[\\p{L}\\p{N}_ -]{1,24}")) {
                     Config.saveProfile(wanted);
                     config.setText("");
@@ -605,7 +611,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (expanded != null) box(expanded).drag(mouseX);
+        if (expanded != null) box(expanded).drag(mouseX, mouseY);
         if (sliding) roundness(mouseX);
         return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
     }

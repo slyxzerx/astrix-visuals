@@ -33,8 +33,8 @@ public final class Hotbar {
         Draw.begin(c, x, y, k);
         Draw.rounding(Config.num("round" + id, Config.num("round", 0.5f)));
         Draw.blur(c, 0, 0, w, h, 7, Config.blur[id]);
-        Draw.round(c, 0, 0, w, h, 7, Config.background(Config.opacity[id]));
         Config.use("p" + Config.HOTBAR);
+        Draw.round(c, 0, 0, w, h, 7, Config.background(Config.opacity[id]));
         Draw.round(c, 2 + selector * 20, 1, 20, 20, 6, (Config.accent() & 0xFFFFFF) | 0x66000000);
         Draw.round(c, 7 + selector * 20, 19, 10, 2, 1, Config.accent());
         Config.use(null);

@@ -21,6 +21,7 @@ public final class Extras {
         zero("noSpeed", o.getFovEffectScale());
         zero("noDarkness", o.getDarknessEffectScale());
         fullGlint(o.getGlintStrength());
+        glintSpeed(o.getGlintSpeed());
         swap("noShake", "bob", o.getBobView(), false);
         swap("optimize", "shadows", o.getEntityShadows(), false);
         swap("optimize", "clouds", o.getCloudRenderMode());
@@ -57,6 +58,21 @@ public final class Extras {
         } else if (Config.num("glintWas", -1) >= 0) {
             option.setValue((double) Config.num("glintWas", 0.75f));
             Config.set("glintWas", -1);
+            Config.save();
+        }
+    }
+
+    private static void glintSpeed(SimpleOption<Double> option) {
+        if (Config.flag("enchant")) {
+            if (Config.num("glintSpeedWas", -1) < 0) {
+                Config.set("glintSpeedWas", option.getValue().floatValue());
+                Config.save();
+            }
+            double wanted = 0.05 + Features.value("enchant", 1) * 0.95;
+            if (Math.abs(option.getValue() - wanted) > 0.001) option.setValue(wanted);
+        } else if (Config.num("glintSpeedWas", -1) >= 0) {
+            option.setValue((double) Config.num("glintSpeedWas", 0.5f));
+            Config.set("glintSpeedWas", -1);
             Config.save();
         }
     }
@@ -107,9 +123,15 @@ public final class Extras {
     }
 
     private static final NativeImageBackedTexture[] glints = new NativeImageBackedTexture[2];
-    private static long glintFrame;
 
-    /** Redraws both glint textures twenty times a second. */
+    private static final NativeImageBackedTexture[] glints = new NativeImageBackedTexture[2];
+    private static String glintKey = "";
+    private static long glintTime;
+
+    /**
+     * Paints both glint textures once, at high resolution, whenever a setting changes;
+     * the game itself scrolls them, so there is nothing to redraw each frame.
+     */
     static void enchant(MinecraftClient client) {
         String[] names = {"item", "entity"};
         if (!Config.flag("enchant")) {
@@ -118,105 +140,49 @@ public final class Extras {
                 client.getTextureManager().destroyTexture(Identifier.ofVanilla("textures/misc/enchanted_glint_" + names[i] + ".png"));
                 glints[i] = null;
             }
+            glintKey = "";
             return;
         }
+        int style = Features.style("enchant") % 3;
+        int color = Config.colorOf("enchant");
+        float strength = 0.4f + Features.value("enchant", 0) * 0.6f;
+        String key = style + " " + color + " " + strength;
         long now = System.currentTimeMillis();
-        if (now - glintFrame < 50) return;
-        glintFrame = now;
-        int size = 128;
-        int style = Features.style("enchant");
-        float strength = 0.25f + Features.value("enchant", 0);
-        float hue = Config.hueOf("enchant");
-        double t = now % 1000000 / 1000.0 * (0.2 + Features.value("enchant", 1) * 2);
-        int[][] pixels = new int[2][size * size];
-        // A soft base colour keeps the whole item tinted, even between the bright parts
-        int base = java.awt.Color.HSBtoRGB(hue, 0.7f, Math.min(0.6f, 0.38f * strength));
+        if (key.equals(glintKey) || now - glintTime < 250) return;
+        glintKey = key;
+        glintTime = now;
         for (int layer = 0; layer < 2; layer++) {
-            // Armour shows only a small window of its texture, so its pattern is four times denser
-            int dense = layer == 1 ? 4 : 1;
+            // Armour magnifies only a small window of its texture, so it gets more pixels and more lines
+            int size = layer == 0 ? 512 : 1024;
+            int periods = layer == 0 ? 8 : 24;
+            boolean fresh = glints[layer] == null;
+            if (fresh) glints[layer] = new NativeImageBackedTexture(new NativeImage(size, size, false));
+            NativeImage image = glints[layer].getImage();
             for (int y = 0; y < size; y++) {
                 for (int x = 0; x < size; x++) {
-                    int p = pixel(style, x * dense * Math.PI * 2 / size, y * dense * Math.PI * 2 / size, strength, hue, t);
-                    pixels[layer][y * size + x] = 0xFF000000 | Math.max(p & 0xFF0000, base & 0xFF0000)
-                            | Math.max(p & 0xFF00, base & 0xFF00) | Math.max(p & 0xFF, base & 0xFF);
+                    double a = x * Math.PI * 2 / size, b = y * Math.PI * 2 / size;
+                    double phase = switch (style) {
+                        case 0 -> b * periods;
+                        case 1 -> a * periods;
+                        default -> b * periods + 1.6 * Math.sin(a * periods / 2) + 0.6 * Math.sin(a * periods + b * periods / 2);
+                    };
+                    double v = Math.pow(0.5 + 0.5 * Math.cos(phase), 2.5);
+                    double k = strength * (0.28 + 0.72 * v), white = Math.pow(v, 6) * 0.35;
+                    int r = channel(color >> 16 & 255, k, white), g = channel(color >> 8 & 255, k, white),
+                            bl = channel(color & 255, k, white);
+                    image.setColorArgb(x, y, 0xFF000000 | r << 16 | g << 8 | bl);
                 }
             }
-        }
-        for (int i = 0; i < 2; i++) {
-            boolean fresh = glints[i] == null;
-            if (fresh) glints[i] = new NativeImageBackedTexture(new NativeImage(size, size, true));
-            NativeImage image = glints[i].getImage();
-            for (int p = 0; p < size * size; p++) image.setColorArgb(p % size, p / size, pixels[i][p]);
             if (fresh) {
-                client.getTextureManager().registerTexture(Identifier.ofVanilla("textures/misc/enchanted_glint_" + names[i] + ".png"), glints[i]);
-                glints[i].setFilter(true, false);
+                client.getTextureManager().registerTexture(Identifier.ofVanilla("textures/misc/enchanted_glint_" + names[layer] + ".png"), glints[layer]);
             }
-            glints[i].upload();
+            glints[layer].setFilter(true, false);
+            glints[layer].upload();
         }
     }
 
-    private static double frac(double v) {
-        return v - Math.floor(v);
-    }
-
-    /** One pixel of the glint; every pattern repeats seamlessly (a and b run over a full turn). */
-    private static int pixel(int style, double a, double b, float strength, float hue, double t) {
-        if (style >= 9) {
-            int cells = style == 12 ? 6 : 4;
-            double u = a / (Math.PI * 2) * cells, w = b / (Math.PI * 2) * cells;
-            double seed = frac(Math.sin(Math.floor(u) * 127.1 + (style == 12 ? 0 : Math.floor(w) * 311.7)) * 43758.5453);
-            double d = Math.hypot(frac(u) - 0.5, frac(w) - 0.5);
-            double v = switch (style) {
-                case 9 -> Math.pow(0.5 + 0.5 * Math.sin(a * 6 + b * 6 - t * 5), 6);
-                case 10 -> d < 0.5 ? Math.pow(Math.max(0, Math.cos(d * 22 - t * 5)), 6) : 0;
-                case 11 -> {
-                    double r = frac(t * 0.5 + seed);
-                    yield Math.max(0, 1 - Math.abs(d - r * 0.45) * 14) * (1 - r);
-                }
-                default -> Math.exp(-Math.pow(frac(u) - 0.5, 2) * 40)
-                        * Math.pow(frac(b / (Math.PI * 2) - t * (0.25 + seed * 0.4) + seed), 5) * 1.5;
-            };
-            float brightness = (float) Math.max(0, Math.min(1, v * strength));
-            return java.awt.Color.HSBtoRGB(hue, 0.6f, brightness) | 0xFF000000;
-        }
-        a += t * 0.9;
-        b += t * 0.55;
-        double v;
-        float saturation = 0.55f;
-        switch (style) {
-            case 0 -> v = Math.pow(Math.abs(Math.sin(a * 2 + b * 3 + Math.sin(a * 3) * 2)), 4);
-            case 1 -> v = Math.pow(Math.abs(Math.sin(a * 9 + Math.sin(b * 4)) * Math.sin(b * 11 + Math.sin(a * 5))), 10) * 1.6;
-            case 2 -> v = Math.max(Math.pow(Math.abs(Math.cos(a * 8)), 30), Math.pow(Math.abs(Math.cos(b * 8)), 30));
-            case 3 -> {
-                double cloud = Math.sin(a * 2 + Math.sin(b * 3) * 2) + Math.sin(b * 2 + Math.sin(a * 4));
-                double star = Math.pow(Math.abs(Math.sin(a * 17) * Math.sin(b * 19)), 40) * 2;
-                v = Math.max(0, cloud * 0.35) + star;
-                hue += (float) (cloud * 0.08);
-                saturation = 0.75f;
-            }
-            case 4 -> {
-                v = Math.pow(1 - Math.abs(Math.sin(a * 2 + Math.sin(b * 5) + 0.6 * Math.sin(b * 13 + a * 3))), 14) * 1.5;
-                saturation = 0.35f;
-            }
-            case 5 -> {
-                v = Math.pow(Math.abs(Math.sin(a * 4 + 2 * Math.sin(b * 2)) * Math.sin(b * 3 + Math.sin(a * 6))), 2);
-                hue = 0.02f + (float) v * 0.11f;
-                saturation = 0.9f;
-            }
-            case 6 -> {
-                v = 0.35 + 0.65 * Math.pow(Math.abs(Math.sin(a * 3 + b * 3)), 3);
-                hue = (float) ((a + b) / (Math.PI * 2));
-                saturation = 0.8f;
-            }
-            case 7 -> v = Math.pow(Math.max(Math.abs(Math.sin(a * 5 + b * 3)) * Math.abs(Math.sin(a * 2 - b * 6)), 0), 3)
-                    + Math.pow(Math.abs(Math.sin((a + b) * 4)), 40);
-            default -> {
-                double hex = Math.cos(a * 10) + Math.cos(a * 5 + b * 9) + Math.cos(a * 5 - b * 9);
-                v = Math.pow(Math.max(0, 1 - Math.abs(hex + 0.9)), 3);
-            }
-        }
-        float brightness = (float) Math.max(0, Math.min(1, v * strength));
-        return java.awt.Color.HSBtoRGB(hue - (float) Math.floor(hue), saturation, brightness) | 0xFF000000;
+    private static int channel(int base, double k, double white) {
+        return (int) Math.min(255, base * k + 255 * white * k);
     }
 
     private static void hurtColor(MinecraftClient client) {

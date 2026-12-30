@@ -15,11 +15,44 @@ public final class Settings {
     private int x, y, w, active = -1;
     private boolean capturing;
     private final HandPanel hand;
+    /** Settings of the switches inside a group card. */
+    private final List<Settings> kids = new ArrayList<>();
+    private final List<Features.Feature> children = new ArrayList<>();
+    /** Colour row that has its palette open, and what the mouse is dragging in it. */
+    private int picking = -1, picker = -1;
+    private float hueNow, satNow, valNow;
+    private static final int PICKER = 82;
+    private static final int[] PRESETS = {0xFFFFFF, 0x000000, 0x808080, 0xFF3030, 0xFF9020, 0xFFE030, 0x40FF50, 0x30D0FF, 0x4060FF, 0xB050FF, 0xFF50B0, 0x0E0D1A};
+
+    private record Paint(String label, String key, boolean back) {
+        int color() {
+            return back ? Config.backOf(key) : Config.colorOf(key);
+        }
+
+        String entry() {
+            return key + (back ? ".bg" : ".rgb");
+        }
+    }
+
+    private List<Paint> paints() {
+        if (panel >= 0) return List.of(new Paint("Цвет", "p" + panel, false), new Paint("Цвет фона", "p" + panel, true));
+        String key = feature.key();
+        if (key.equals("glow")) return List.of(new Paint("Цвет меню", "menu", false), new Paint("Фон меню", "menu", true));
+        if (key.equals("hitRange")) return List.of(new Paint("Цвет", key, false), new Paint("Можно ударить", "hitRange.hit", false));
+        return COLORED.contains(key) ? List.of(new Paint("Цвет", key, false)) : List.of();
+    }
 
     public Settings(Features.Feature feature) {
         this.panel = feature.panel();
         this.feature = panel >= 0 ? null : feature;
         this.hand = panel < 0 && feature.key().equals("hand") ? new HandPanel() : null;
+        String[] inside = panel < 0 ? Features.children(feature.key()) : null;
+        if (inside != null) {
+            for (String key : inside) {
+                children.add(Features.find(key));
+                kids.add(new Settings(Features.find(key)));
+            }
+        }
     }
 
     public Settings(int panel) {
@@ -32,7 +65,6 @@ public final class Settings {
         List<String> labels = new ArrayList<>();
         if (panel >= 0) labels.addAll(List.of("Размер", "Прозрачность", "Размытие", "Тень: сила", "Тень: размытие", "Скругление"));
         else labels.addAll(List.of(feature.sliders()));
-        if (colored()) labels.add(menuColor() ? "Цвет меню" : "Цвет");
         return labels;
     }
 
@@ -46,29 +78,16 @@ public final class Settings {
     }
 
     private static final java.util.Set<String> COLORED = java.util.Set.of("blockOverlay", "chinaHat", "crosshair", "enchant",
-            "hitBubble", "hitColor", "hitbox", "jumpCircle", "nimb", "targetEsp", "trails", "particles", "weather",
+            "hitBubble", "hitColor", "hitRange", "hitbox", "jumpCircle", "nimb", "targetEsp", "trails", "particles", "weather",
             "puddles", "sky", "fog", "lowHp", "killEffect", "glow");
 
-    private boolean colored() {
-        return panel >= 0 || COLORED.contains(feature.key());
-    }
-
     private String colorKey() {
-        return panel >= 0 ? "p" + panel : feature.key();
-    }
-
-    /** The interface glow keeps the colour of the whole menu. */
-    private boolean menuColor() {
-        return panel < 0 && feature.key().equals("glow");
+        if (panel >= 0) return "p" + panel;
+        return feature.key().equals("glow") ? "menu" : feature.key();
     }
 
     private String[] extra() {
         return feature == null ? null : Features.extra(feature.key());
-    }
-
-    /** Slider number that is the colour, or -1. */
-    private int colorRow() {
-        return colored() ? labels().size() - 1 : -1;
     }
 
     private boolean zoom() {
@@ -77,11 +96,15 @@ public final class Settings {
 
     public int height() {
         if (hand != null) return HandPanel.HEIGHT;
-        return 6 + labels().size() * 17 + (styles().length > 0 ? 20 : 0) + (extra() != null ? 20 : 0) + (panel == Config.HOTBAR || zoom() ? 18 : 0);
+        if (!kids.isEmpty()) {
+            int total = 4;
+            for (int i = 0; i < kids.size(); i++) total += 17 + (children.get(i).on() ? kids.get(i).height() : 0);
+            return total;
+        }
+        return paints().size() * 17 + (picking >= 0 ? PICKER : 0) + 6 + labels().size() * 17 + (styles().length > 0 ? 20 : 0) + (extra() != null ? 20 : 0) + (panel == Config.HOTBAR || zoom() ? 18 : 0);
     }
 
     private float value(int i) {
-        if (i == colorRow()) return menuColor() ? Config.hue : Config.hueOf(colorKey());
         if (panel < 0) return Features.value(feature.key(), i);
         return switch (i) {
             case 0 -> (Config.size[panel] - 0.6f) / 1.2f;
@@ -94,9 +117,7 @@ public final class Settings {
     }
 
     private void set(int i, float v) {
-        if (i == colorRow() && menuColor()) Config.hue = v;
-        else if (i == colorRow()) Config.set(colorKey() + ".hue", v);
-        else if (panel < 0) Config.set(feature.key() + "." + i, v);
+        if (panel < 0) Config.set(feature.key() + "." + i, v);
         else switch (i) {
             case 0 -> Config.size[panel] = 0.6f + v * 1.2f;
             case 1 -> Config.opacity[panel] = 1f - v;
@@ -130,6 +151,23 @@ public final class Settings {
         x = left;
         y = top;
         w = width;
+        if (!kids.isEmpty()) {
+            int line = y + 4;
+            for (int i = 0; i < kids.size(); i++) {
+                Features.Feature child = children.get(i);
+                boolean on = child.on();
+                Draw.text(c, child.name(), x + 8, line + 1, on ? Draw.WHITE : Draw.MUTED);
+                Draw.round(c, x + w - 34, line, 26, 11, 5.5f, on ? Config.accent() : 0xFF3B3853);
+                Draw.round(c, x + w - 32 + (on ? 15 : 0), line + 2, 7, 7, 3.5f, 0xFFFFFFFF);
+                line += 17;
+                if (on) {
+                    kids.get(i).render(c, x, line, w);
+                    Config.use(colorKey());
+                    line += kids.get(i).height();
+                }
+            }
+            return;
+        }
         int row = y + 4;
         String[] styles = styles();
         if (styles.length > 0) {
@@ -149,18 +187,20 @@ public final class Settings {
         for (int i = 0; i < labels.size(); i++, row += 17) {
             Draw.text(c, caption(labels.get(i), i), x + 8, row, Draw.MUTED);
             int track = w - 100;
-            if (i == colorRow()) {
-                // A rainbow track, so any colour can be picked at a glance
-                for (int k = 0; k < 24; k++) {
-                    Draw.round(c, x + 90 + track * k / 24f, row + 3, track / 24f + 0.6f, 4, 0,
-                            java.awt.Color.HSBtoRGB(k / 23f, 0.6f, 1f) | 0xFF000000);
-                }
-            } else {
-                Draw.round(c, x + 90, row + 3, track, 4, 2, 0xFF3B3853);
-                Draw.round(c, x + 90, row + 3, track * value(i), 4, 2, (Config.accent() & 0xFFFFFF) | 0x88000000);
+            Draw.round(c, x + 90, row + 3, track, 4, 2, 0xFF3B3853);
+            Draw.round(c, x + 90, row + 3, track * value(i), 4, 2, (Config.accent() & 0xFFFFFF) | 0x88000000);
+            Draw.round(c, x + 90 + track * value(i) - 4, row + 1, 8, 8, 4, 0xFFFFFFFF);
+        }
+        List<Paint> paints = paints();
+        for (int i = 0; i < paints.size(); i++) {
+            Draw.text(c, paints.get(i).label(), x + 8, row, Draw.MUTED);
+            Draw.round(c, x + w - 44, row - 2, 36, 12, 5, picking == i ? 0xFFFFFFFF : 0x66FFFFFF);
+            Draw.round(c, x + w - 43, row - 1, 34, 10, 4, paints.get(i).color());
+            row += 17;
+            if (picking == i) {
+                palette(c, row);
+                row += PICKER;
             }
-            int knob = i == colorRow() ? java.awt.Color.HSBtoRGB(value(i), 0.6f, 1f) | 0xFF000000 : 0xFFFFFFFF;
-            Draw.round(c, x + 90 + track * value(i) - 4, row + 1, 8, 8, 4, knob);
         }
         if (panel == Config.HOTBAR) {
             Draw.text(c, "Анимация", x + 8, row + 1, Draw.MUTED);
@@ -179,6 +219,23 @@ public final class Settings {
     public void click(double mouseX, double mouseY, int button) {
         if (hand != null) {
             hand.click(mouseX, mouseY, button);
+            return;
+        }
+        if (!kids.isEmpty()) {
+            int line = y + 4;
+            for (int i = 0; i < kids.size(); i++) {
+                Features.Feature child = children.get(i);
+                if (mouseY >= line - 3 && mouseY < line + 14) {
+                    child.toggle();
+                    return;
+                }
+                line += 17;
+                if (child.on()) {
+                    int tall = kids.get(i).height();
+                    if (mouseY >= line - 3 && mouseY < line + tall - 3) kids.get(i).click(mouseX, mouseY, button);
+                    line += tall;
+                }
+            }
             return;
         }
         int row = y + 4;
@@ -205,7 +262,38 @@ public final class Settings {
         for (int i = 0; i < count; i++, row += 17) {
             if (button == 0 && mouseX >= x + 84 && mouseY >= row - 4 && mouseY < row + 13) {
                 active = i;
-                drag(mouseX);
+                drag(mouseX, mouseY);
+            }
+        }
+        List<Paint> paints = paints();
+        for (int i = 0; i < paints.size(); i++) {
+            if (mouseY >= row - 4 && mouseY < row + 13) {
+                picking = picking == i ? -1 : i;
+                if (picking >= 0) {
+                    int rgb = paints.get(i).color();
+                    float[] hsb = java.awt.Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
+                    hueNow = hsb[0];
+                    satNow = hsb[1];
+                    valNow = hsb[2];
+                }
+                return;
+            }
+            row += 17;
+            if (picking == i) {
+                if (mouseY >= row - 4 && mouseY < row + 10) {
+                    int n = (int) Math.floor((mouseX - x - 8) / ((w - 16) / (double) PRESETS.length));
+                    if (n >= 0 && n < PRESETS.length) {
+                        Config.setColor(paints.get(i).entry(), PRESETS[n]);
+                        Config.save();
+                        picking = -1;
+                    }
+                    return;
+                }
+                if (mouseY >= row + 12 && mouseY < row + 62) picker = 0;
+                else if (mouseY >= row + 64 && mouseY < row + 78) picker = 1;
+                pickTop = row;
+                if (picker >= 0) drag(mouseX, mouseY);
+                row += PICKER;
             }
         }
         if (mouseY >= row - 2 && mouseY < row + 15) {
@@ -214,21 +302,61 @@ public final class Settings {
         }
     }
 
-    public void drag(double mouseX) {
+    private int pickTop;
+
+    private void palette(DrawContext c, int row) {
+        float left = x + 8, wide = w - 16;
+        float step = wide / PRESETS.length;
+        for (int i = 0; i < PRESETS.length; i++) {
+            Draw.round(c, left + i * step, row - 2, step - 2, 10, 4, 0x66FFFFFF);
+            Draw.round(c, left + i * step + 0.7f, row - 1.3f, step - 3.4f, 8.6f, 3.5f, 0xFF000000 | PRESETS[i]);
+        }
+        // White to colour across, fading to black downwards
+        int strips = 120;
+        for (int i = 0; i < strips; i++) {
+            Draw.gradient(c, left + wide * i / strips, row + 12, wide / strips, 48,
+                    java.awt.Color.HSBtoRGB(hueNow, i / (strips - 1f), 1f) | 0xFF000000, 0xFF000000);
+            Draw.gradient(c, left + wide * i / strips, row + 66, wide / strips, 8,
+                    java.awt.Color.HSBtoRGB(i / (float) strips, 1f, 1f) | 0xFF000000,
+                    java.awt.Color.HSBtoRGB(i / (float) strips, 1f, 1f) | 0xFF000000);
+        }
+        Draw.ring(c, left + wide * satNow, row + 12 + 48 * (1 - valNow), 4, 1.3f, valNow > 0.6f ? 0xFF000000 : 0xFFFFFFFF);
+        Draw.round(c, left + wide * hueNow - 2, row + 64, 4, 12, 2, 0xFFFFFFFF);
+    }
+
+    private static float share(double v) {
+        return (float) Math.max(0, Math.min(1, v));
+    }
+
+    public void drag(double mouseX, double mouseY) {
         if (hand != null) hand.drag(mouseX);
-        if (active >= 0) set(active, (float) Math.max(0, Math.min(1, (mouseX - x - 90) / (w - 100))));
+        for (Settings kid : kids) kid.drag(mouseX, mouseY);
+        if (active >= 0) set(active, share((mouseX - x - 90) / (w - 100)));
+        if (picker >= 0 && picking >= 0 && picking < paints().size()) {
+            float across = share((mouseX - x - 8) / (w - 16));
+            if (picker == 1) hueNow = across;
+            else {
+                satNow = across;
+                valNow = 1 - share((mouseY - pickTop - 12) / 48);
+            }
+            Config.setColor(paints().get(picking).entry(), java.awt.Color.HSBtoRGB(hueNow, satNow, valNow));
+        }
     }
 
     public boolean release() {
         if (hand != null) return hand.release();
-        if (active < 0) return false;
+        boolean used = false;
+        for (Settings kid : kids) used |= kid.release();
+        if (active < 0 && picker < 0) return used;
         active = -1;
+        picker = -1;
         Config.save();
         return true;
     }
 
     /** Returns true when the key was taken as the new zoom key. */
     public boolean key(int keyCode) {
+        for (Settings kid : kids) if (kid.key(keyCode)) return true;
         if (!capturing) return false;
         if (keyCode != GLFW.GLFW_KEY_ESCAPE) {
             Config.set("zoomKey", keyCode);

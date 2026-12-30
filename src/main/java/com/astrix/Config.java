@@ -50,24 +50,46 @@ public final class Config {
         return FabricLoader.getInstance().getConfigDir();
     }
 
-    /** Colour of the panel or feature being drawn; below zero means the menu colour. */
-    private static float tint = -1f;
+    /** Key of the panel or feature being drawn; null means the menu itself. */
+    private static String drawing;
 
-    /** Every panel and feature has its own colour; null goes back to the menu colour. */
+    /** Every panel and feature has its own colours; null goes back to the menu colours. */
     public static void use(String key) {
-        tint = key == null ? -1f : hueOf(key);
+        drawing = key;
     }
 
-    public static float hueOf(String key) {
-        return num(key + ".hue", key.equals("enchant") ? num("enchantHue", hue) : key.equals("lowHp") ? 0f : hue);
+    private static int stored(String key, int fallback) {
+        try {
+            return 0xFF000000 | Integer.parseInt(text(key, ""), 16);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    /** Main colour of a feature, any colour including white and black. */
+    public static int colorOf(String key) {
+        int fallback = key.equals("hitRange.hit") || key.equals("lowHp") ? 0xFFFF2A2A
+                : key.equals("hitRange") ? 0xFF4CFF4C
+                : java.awt.Color.HSBtoRGB(num(key + ".hue", key.equals("enchant") ? num("enchantHue", hue) : hue),
+                key.equals("menu") ? 0.45f : 0.7f, 1f);
+        return stored(key + ".rgb", fallback);
+    }
+
+    /** Background colour of a panel; follows the menu background until chosen. */
+    public static int backOf(String key) {
+        return stored(key + ".bg", stored("menu.bg", 0xFF0E0D1A));
+    }
+
+    public static void setColor(String entry, int rgb) {
+        setText(entry, String.format("%06X", rgb & 0xFFFFFF));
     }
 
     public static int accent() {
-        return java.awt.Color.HSBtoRGB(tint >= 0 ? tint : hue, tint >= 0 ? 0.7f : 0.45f, 1.0f) | 0xFF000000;
+        return colorOf(drawing == null ? "menu" : drawing);
     }
 
     public static int background(float alpha) {
-        return ((int) (alpha * 255) << 24) | 0x0E0D1A;
+        return ((int) (alpha * 255) << 24) | (backOf(drawing == null ? "menu" : drawing) & 0xFFFFFF);
     }
 
     public static boolean flag(String key) {
@@ -156,7 +178,7 @@ public final class Config {
     }
 
     private static boolean personal(String key) {
-        return key.equals("friends") || key.equals("avatar") || key.equals("profile") || key.endsWith("Was");
+        return key.equals("friends") || key.equals("avatar") || key.equals("profile") || key.equals("lang") || key.endsWith("Was");
     }
 
     /** A saved config as one line of text that can be sent to a friend. */
