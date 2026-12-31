@@ -25,6 +25,7 @@ import java.util.WeakHashMap;
 /** A killed mob or player grows wings, looks around and flies up into the sky. */
 public final class KillFx {
     private static final double LENGTH = 5.8;
+    private static final int BURN = 11, SINGULARITY = 12;
 
     private static final class Ghost {
         final LivingEntity entity;
@@ -72,9 +73,11 @@ public final class KillFx {
             // The list no longer has the seal (old number 6)
             if (kind >= 6) kind++;
             if (kind == 3) {
-                kind = chance.nextInt(9);
+                kind = chance.nextInt(11);
                 if (kind == 3) kind = 10;
                 else if (kind == 6) kind = 9;
+                else if (kind == 9) kind = BURN;
+                else if (kind == 10) kind = SINGULARITY;
             }
             dead.add(e);
             ghosts.add(new Ghost(l, e.getPos(), l.bodyYaw, now, kind));
@@ -537,7 +540,115 @@ public final class KillFx {
             }
             case 8 -> coffin(ctx, g, t, h, mid, forward, side);
             case 10 -> spirit(g, t, h);
+            case BURN -> burning(ctx, g, t, h);
+            case SINGULARITY -> singularity(ctx, g, t, h);
             default -> glass(ctx, g, t, h, mid, side);
+        }
+    }
+
+    /** Molten cracks cover the body, flames lick it, then it falls apart into glowing cubes from the head down. */
+    private static void burning(WorldRenderContext ctx, Ghost g, double t, double h) {
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        Vec3d camera = ctx.camera().getPos();
+        double heat = ease(t / 1.2), burn = Math.max(0, Math.min(1, (t - 2.0) / 2.6));
+        double wide = g.entity.getWidth();
+        for (int i = 0; i < g.model.size(); i++) {
+            Piece piece = g.model.get(i);
+            Vec3d[] at = new Vec3d[4];
+            for (int j = 0; j < 4; j++) at[j] = g.origin.add(piece.q[j].p);
+            double height = Math.max(0, Math.min(1, piece.middle().y / h));
+            double limit = (1 - height) * 0.75 + seed(i) * 0.12;
+            if (burn <= limit) {
+                emit(consumers(), m, camera, piece.layer, piece.q, at, 1 - heat * 0.8);
+                if (seed(i + 7) < heat * 0.55) {
+                    float flicker = (float) (0.65 + 0.35 * Math.sin(t * 9 + i));
+                    Vec3d a = at[0].lerp(at[1], seed(i + 1)), b = at[3].lerp(at[2], seed(i + 2));
+                    Vec3d bend = a.lerp(b, 0.5).add(at[1].subtract(at[0]).multiply(seed(i + 3) - 0.5));
+                    WorldFx.ribbon(new Vec3d[]{a, bend, b}, 0.006f, 0xFF8A20, flicker);
+                }
+                continue;
+            }
+            double age = (burn - limit) * 2.4;
+            if (age >= 1) continue;
+            Vec3d p = g.origin.add(piece.middle()).add(Math.sin(i + age * 5) * age * 0.3, age * (0.5 + seed(i + 4) * 1.6),
+                    Math.cos(i * 1.7 + age * 4) * age * 0.3);
+            int rgb = age < 0.3 ? 0xFFF2A0 : age < 0.55 ? 0xFFB040 : age < 0.8 ? 0x8A5030 : 0x2A2020;
+            speck(p, 0.05 * (1 - age * 0.6), WorldFx.alpha((float) (1 - age * age), rgb));
+        }
+        float flame = (float) (heat * (1 - ease((burn - 0.7) / 0.3)));
+        for (int i = 0; i < 46 && flame > 0.01f; i++) {
+            double life = (t * (0.9 + seed(i)) + seed(i + 1)) % 1;
+            double a = seed(i + 2) * Math.PI * 2, r = wide * (0.35 + seed(i + 3) * 0.25);
+            Vec3d base = g.origin.add(Math.cos(a) * r, seed(i + 4) * h * (1 - burn), Math.sin(a) * r);
+            for (int k = 0; k < 4; k++) {
+                double up = life * 0.45 + k * 0.07;
+                int rgb = k == 0 ? 0xFFD060 : k < 3 ? 0xFF6A10 : 0xA02000;
+                WorldFx.sprite("glow", base.add(0, up, 0), (float) ((0.11 - k * 0.022) * (1 - life * 0.5)),
+                        WorldFx.alpha(flame * (float) (1 - life), rgb));
+            }
+        }
+        for (int i = 0; i < 30 && t > 1.5; i++) {
+            double life = (t * 0.45 + seed(i + 20)) % 1;
+            Vec3d p = g.origin.add((seed(i + 21) - 0.5) * 1.2, h * 0.6 + life * 2.2, (seed(i + 22) - 0.5) * 1.2);
+            WorldFx.sprite("glow", p, 0.035f, WorldFx.alpha((float) ((1 - life) * (1 - ease((t - 4.8) / 0.8))), 0xFFF6D8));
+        }
+    }
+
+    /** A black hole opens overhead and draws the victim into itself, head first, stretched and twisted. */
+    private static void singularity(WorldRenderContext ctx, Ghost g, double t, double h) {
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        Vec3d camera = ctx.camera().getPos();
+        double open = ease(t / 0.9) * (1 - ease((t - 4.8) / 0.7));
+        Vec3d hole = new Vec3d(0, h + 1.25, 0);
+        double radius = 0.42 * open;
+        for (int i = 0; i < g.model.size(); i++) {
+            Piece piece = g.model.get(i);
+            Vec3d[] at = new Vec3d[4];
+            double most = 0, least = 1;
+            for (int j = 0; j < 4; j++) {
+                Vec3d p = piece.q[j].p;
+                double height = Math.max(0, Math.min(1, p.y / h));
+                double pull = Math.max(0, Math.min(1, (t - 0.9 - (1 - height) * 1.1) / 2.1));
+                pull = pull * pull * pull;
+                most = Math.max(most, pull);
+                least = Math.min(least, pull);
+                double twist = pull * 6, thin = 1 - Math.sqrt(pull) * 0.85;
+                double x = p.x * Math.cos(twist) - p.z * Math.sin(twist), z = p.x * Math.sin(twist) + p.z * Math.cos(twist);
+                at[j] = g.origin.add(x * thin, p.y + (hole.y - p.y) * pull, z * thin);
+            }
+            if (least > 0.995) continue;
+            emit(consumers(), m, camera, piece.layer, piece.q, at, 1);
+            if (most > 0.02) {
+                int tint = WorldFx.alpha((float) Math.min(0.55, most * 1.5), 0xD878F0);
+                WorldFx.glow(at[0], tint, at[1], tint, at[2], tint, at[3], tint);
+            }
+        }
+        if (open <= 0.01) return;
+        Vec3d c = g.origin.add(hole);
+        int black = 0xFF000000;
+        for (int i = 0; i < 40; i++) {
+            double a = Math.PI * 2 * i / 40, b = Math.PI * 2 * (i + 1) / 40;
+            WorldFx.quad(c, black, WorldFx.facing(c, a, radius), black, WorldFx.facing(c, b, radius), black, c, black);
+            int rim = WorldFx.alpha((float) open, 0xFFF0FF), fade = 0xC060F0;
+            WorldFx.glow(WorldFx.facing(c, a, radius), rim, WorldFx.facing(c, b, radius), rim,
+                    WorldFx.facing(c, b, radius * 1.28), fade, WorldFx.facing(c, a, radius * 1.28), fade);
+            // Two bright arcs, above and below
+            if (Math.abs(Math.sin((a + b) / 2)) > 0.5) {
+                int arc = WorldFx.alpha((float) open * 0.75f, 0xE8B0FF);
+                WorldFx.glow(WorldFx.facing(c, a, radius * 1.45), arc, WorldFx.facing(c, b, radius * 1.45), arc,
+                        WorldFx.facing(c, b, radius * 1.62), fade, WorldFx.facing(c, a, radius * 1.62), fade);
+            }
+        }
+        // Tilted accretion disk
+        for (int ring = 0; ring < 7; ring++) {
+            Vec3d[] line = new Vec3d[49];
+            double r = radius * (1.5 + ring * 0.27);
+            for (int i = 0; i <= 48; i++) {
+                double a = Math.PI * 2 * i / 48 + t * (2.4 - ring * 0.25);
+                double wa = Math.PI * 2 * i / 48;
+                line[i] = c.add(Math.cos(wa) * r, Math.cos(wa) * r * 0.14 + Math.sin(a * 3) * 0.008, Math.sin(wa) * r);
+            }
+            WorldFx.ribbon(line, 0.012f, ring % 2 == 0 ? 0xF0C8FF : 0xA870E0, (float) (open * (1 - ring * 0.11)));
         }
     }
 

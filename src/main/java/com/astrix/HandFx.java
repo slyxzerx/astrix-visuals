@@ -23,6 +23,10 @@ public final class HandFx {
     private static final long[] stamp = new long[2];
 
     private static int program, vao, depth;
+    /** Depth pictures of the hand from the last moments, for the trail. */
+    private static final int[] past = new int[4];
+    private static int newest;
+    private static long pastStamp;
     private static boolean broken;
 
     /** X, Y, Z and size (0..1) of one hand, eased towards the settings. */
@@ -88,7 +92,8 @@ public final class HandFx {
         boolean editing = mc.currentScreen instanceof ChatScreen;
         boolean fill = Config.flag("handShader");
         boolean outline = Config.flag("handOutline");
-        if (!editing && !fill && !outline) return;
+        boolean trail = Config.flag("handTrail");
+        if (!editing && !fill && !outline && !trail) return;
 
         var frame = mc.getFramebuffer();
         int width = frame.textureWidth;
@@ -109,6 +114,19 @@ public final class HandFx {
         GlStateManager._bindTexture(depth);
         GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_DEPTH_COMPONENT, 0, 0, width, height, 0);
 
+        if (trail && System.currentTimeMillis() - pastStamp > 45) {
+            pastStamp = System.currentTimeMillis();
+            newest = (newest + 1) % past.length;
+            GlStateManager._bindTexture(past[newest]);
+            GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_DEPTH_COMPONENT, 0, 0, width, height, 0);
+        }
+        // Oldest first on units 1..4
+        for (int i = 0; i < past.length; i++) {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0 + 1 + i);
+            GlStateManager._bindTexture(past[(newest + 1 + i) % past.length]);
+        }
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
@@ -124,7 +142,10 @@ public final class HandFx {
         u1i("depthTex", 0);
         GL20.glUniform2f(at("texel"), 1f / width, 1f / height);
         GL20.glUniform3f(at("color"), (color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f);
-        u1f("time", System.currentTimeMillis() % 600000 / 1000f);
+        u1f("time", System.currentTimeMillis() % 600000 / 1000f * (0.2f + Config.num("handShaderSpeed", 0.5f) * 1.6f));
+        for (int i = 0; i < past.length; i++) u1i("past" + i, i + 1);
+        u1i("trailOn", trail ? 1 : 0);
+        u1i("only", Config.flag("handOnly") ? 1 : 0);
         u1f("strength", 0.15f + Config.num("handAlpha", 0.5f) * 0.7f);
         u1f("thick", Math.max(1.5f, thick));
         u1f("glowAlpha", editing ? pulse : 0.9f);
@@ -137,6 +158,11 @@ public final class HandFx {
 
         GL30.glBindVertexArray(previousVao);
         GlStateManager._glUseProgram(0);
+        for (int i = 0; i < past.length; i++) {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0 + 1 + i);
+            GlStateManager._bindTexture(0);
+        }
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         GlStateManager._bindTexture(0);
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
@@ -191,6 +217,14 @@ public final class HandFx {
         GlStateManager._bindTexture(depth);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        float[] far = {1f};
+        for (int i = 0; i < past.length; i++) {
+            past[i] = GlStateManager._genTexture();
+            GlStateManager._bindTexture(past[i]);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_DEPTH_COMPONENT24, 1, 1, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, far);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        }
         GlStateManager._bindTexture(0);
         return true;
     }
@@ -221,7 +255,8 @@ public final class HandFx {
             uniform vec2 texel;
             uniform vec3 color;
             uniform float time, strength, thick, glowAlpha, minX, maxX;
-            uniform int style, fillOn, outlineOn;
+            uniform int style, fillOn, outlineOn, trailOn, only;
+            uniform sampler2D past0, past1, past2, past3;
             in vec2 uv;
             out vec4 frag;
 
@@ -242,7 +277,7 @@ public final class HandFx {
             void main() {
                 vec2 q = uv * vec2(texel.y / texel.x, 1.0);
                 if (hand(uv)) {
-                    if (fillOn == 0) discard;
+                    if (fillOn == 0 && only == 0) discard;
                     vec3 c = color;
                     float a = strength;
                     if (style == 0) {
@@ -263,11 +298,17 @@ public final class HandFx {
                         c = mix(color, vec3(1.0, 0.85, 0.3), n * n);
                         a *= 0.5 + n;
                     }
-                    frag = vec4(c, clamp(a, 0.0, 1.0));
+                    frag = vec4(c, only == 1 ? 1.0 : clamp(a, 0.0, 1.0));
                     return;
                 }
-                if (outlineOn == 0) discard;
-                for (int ring = 1; ring <= 4; ring++) {
+                float ghost = 0.0;
+                if (trailOn == 1 && uv.x >= minX && uv.x <= maxX) {
+                    if (texture(past0, uv).r < 0.99999) ghost = 0.10;
+                    if (texture(past1, uv).r < 0.99999) ghost = 0.17;
+                    if (texture(past2, uv).r < 0.99999) ghost = 0.25;
+                    if (texture(past3, uv).r < 0.99999) ghost = 0.34;
+                }
+                if (outlineOn == 1) for (int ring = 1; ring <= 4; ring++) {
                     float d = thick * float(ring) / 4.0;
                     for (int i = 0; i < 16; i++) {
                         float angle = float(i) * 0.3926991;
@@ -277,6 +318,10 @@ public final class HandFx {
                             return;
                         }
                     }
+                }
+                if (ghost > 0.0) {
+                    frag = vec4(color, ghost);
+                    return;
                 }
                 discard;
             }

@@ -112,6 +112,12 @@ public final class Lang {
         put("Глитч", "Glitch");
         put("Горизонтально", "Horizontal");
         put("Гроб", "Coffin");
+        put("Сгорание", "Burning");
+        put("Сингулярность", "Singularity");
+        put("Свободно", "Free");
+        put("Зима", "Winter");
+        put("Космос", "Space");
+        put("Под водой", "Underwater");
         put("Самурай в плаще", "Cloaked samurai");
         put("Дальность", "Distance");
         put("Двойная", "Double");

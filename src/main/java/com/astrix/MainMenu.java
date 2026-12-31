@@ -10,109 +10,140 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
-/** The title screen of the client: background, nickname and buttons. */
+/** The title screen: a themed scene, the logo and buttons on the left, the theme switch at the bottom. */
 public class MainMenu extends Screen {
-    private static final Identifier BACKGROUND = Identifier.of("astrix", "textures/ui/menu_bg.png");
+    private static final String[] THEMES = {"Зима", "Космос", "Под водой"};
+    private static final Identifier[] BACKGROUNDS = {
+            Identifier.of("astrix", "textures/ui/menu_winter.png"),
+            Identifier.of("astrix", "textures/ui/menu_space.png"),
+            Identifier.of("astrix", "textures/ui/menu_underwater.png")};
     private static final String[] LABELS = {"Одиночная игра", "Сетевая игра", "Моды", "Аккаунты", "Настройки", "Выход"};
     private static final String[] ICONS = {"m_play", "m_world", "m_mods", "m_account", "settings", "m_exit"};
+    private static final int BUTTON_W = 112, BUTTON_H = 17, STEP = 21;
+
     private final float[] hover = new float[LABELS.length];
     private String note = "";
+    private static long themeChanged;
+    private static int previous;
 
     public MainMenu() {
         super(Text.literal("Astrix Visuals"));
     }
 
     static int accent() {
-        return Config.text("mainBg.rgb", "").isEmpty() ? 0x9B4DFF : Config.colorOf("mainBg") & 0xFFFFFF;
+        return Config.text("mainBg.rgb", "").isEmpty() ? 0x6C4CE0 : Config.colorOf("mainBg") & 0xFFFFFF;
     }
 
-    /** Picture that covers the whole window without stretching, washed with the chosen colour. */
+    private static int theme() {
+        return Math.floorMod((int) Config.num("menuTheme", 0), THEMES.length);
+    }
+
+    /** Picture that covers the whole window without stretching; a new theme fades in over the old one. */
     static void background(DrawContext c, int width, int height) {
-        float k = Math.max(width / 1920f, height / 1080f);
-        int w = (int) Math.ceil(1920 * k), h = (int) Math.ceil(1080 * k);
-        c.drawTexture(RenderLayer::getGuiTextured, BACKGROUND, (width - w) / 2, (height - h) / 2, 0f, 0f, w, h, 1920, 1080, 1920, 1080, -1);
-        if (!Config.text("mainBg.rgb", "").isEmpty()) c.fill(0, 0, width, height, 0x55000000 | accent());
+        float fade = Math.min(1f, (System.currentTimeMillis() - themeChanged) / 450f);
+        if (fade < 1f) picture(c, BACKGROUNDS[previous], width, height, -1);
+        picture(c, BACKGROUNDS[theme()], width, height, (int) (fade * 255) << 24 | 0xFFFFFF);
+        if (!Config.text("mainBg.rgb", "").isEmpty()) c.fill(0, 0, width, height, 0x33000000 | accent());
+        particles(c, width, height);
+    }
+
+    private static void picture(DrawContext c, Identifier id, int width, int height, int color) {
+        // A slow drift keeps the scene alive
+        float k = Math.max(width / 2560f, height / 1440f) * 1.03f;
+        int w = (int) Math.ceil(2560 * k), h = (int) Math.ceil(1440 * k);
+        int shift = (int) Math.round(Math.sin(System.currentTimeMillis() / 6000.0) * (w - width) / 2);
+        c.drawTexture(RenderLayer::getGuiTextured, id, (width - w) / 2 + shift, (height - h) / 2, 0f, 0f, w, h, 2560, 1440, 2560, 1440, color);
+    }
+
+    /** Snow, stars or bubbles, depending on the theme. */
+    private static void particles(DrawContext c, int width, int height) {
+        int theme = theme();
+        double t = System.currentTimeMillis() % 1_000_000 / 1000.0;
+        for (int i = 0; i < 90; i++) {
+            double x = Math.floorMod(i * 977L, (long) Math.max(1, width));
+            double fall = (t * (8 + i % 7 * 3) + i * 53) % (height + 10);
+            float size = 1f + i % 3 * 0.6f;
+            if (theme == 0) {
+                Draw.round(c, (float) (x + Math.sin(t + i) * 8), (float) fall - 5, size, size, size / 2, 0xB0FFFFFF);
+            } else if (theme == 1) {
+                int alpha = (int) (60 + 150 * Math.abs(Math.sin(t * 1.3 + i)));
+                Draw.round(c, (float) x, (float) (i * 37 % Math.max(1, height * 3 / 5)), size * 0.7f, size * 0.7f, size / 3, alpha << 24 | 0xFFFFFF);
+            } else {
+                Draw.round(c, (float) (x + Math.sin(t * 2 + i) * 4), (float) (height + 5 - fall), size + 0.5f, size + 0.5f, size, 0x55BFEFFF);
+            }
+        }
     }
 
     /** Shrinks everything on low windows so the buttons always fit. */
     private float scale() {
-        return Math.min(1f, height / 290f);
+        return Math.min(1f, height / 250f);
     }
 
-    /** Button rectangle in the coordinates of the column: x, y, width, height. */
-    private int[] box(int i) {
-        return switch (i) {
-            case 0 -> new int[]{0, 108, 180, 22};
-            case 1 -> new int[]{0, 134, 180, 22};
-            case 2 -> new int[]{0, 160, 88, 22};
-            case 3 -> new int[]{92, 160, 88, 22};
-            case 4 -> new int[]{0, 186, 180, 22};
-            default -> new int[]{0, 212, 180, 22};
-        };
+    private int columnTop() {
+        return Math.round((height - (34 + LABELS.length * STEP) * scale()) / 2f);
     }
 
-    private int originX() {
-        return Math.round(width / 2f - 90 * scale());
+    private int[] themeButton(int i) {
+        return new int[]{width - 190 + i * 62, height - 22, 58, 16};
     }
 
-    private int originY() {
-        return Math.round((height - 240 * scale()) / 2f);
+    private static boolean inside(double x, double y, int[] b) {
+        return x >= b[0] && x < b[0] + b[2] && y >= b[1] && y < b[1] + b[3];
     }
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
         background(c, width, height);
         float k = scale();
-        double mx = (mouseX - originX()) / k, my = (mouseY - originY()) / k;
-        String version = SharedConstants.getGameVersion().getName();
+        double mx = (mouseX - 6) / k, my = (mouseY - columnTop()) / k;
 
-        Draw.begin(c, originX(), originY(), k);
-        Images.logo(c, 30, 4, 28, k);
-        Draw.text(c, "Astrix", 64, 6, Draw.WHITE);
-        Draw.text(c, "Visuals", 64, 18, Config.accent());
-        Draw.round(c, 104, 8, 1, 20, 0, 0x55FFFFFF);
-        Draw.text(c, version, 112, 12, Config.accent());
-        Draw.end(c);
-
-        // The nickname, large
         String name = client.getSession().getUsername();
-        float big = k * Math.min(4f, 230f / Math.max(1, Draw.width(name)));
-        Draw.begin(c, originX() + Math.round(90 * k - Draw.width(name) * big / 2), originY() + Math.round(48 * k), big);
-        Draw.text(c, name, 0, 0, 0xFFD9D2F5);
-        Draw.end(c);
+        Draw.round(c, 6, 6, Draw.width(name) + 30, 16, 8, 0xB00E0F18);
+        Images.avatar(c, 9, 8, 12, 1f);
+        Draw.text(c, name, 25, 10, Draw.WHITE);
 
-        Draw.begin(c, originX(), originY(), k);
+        Draw.begin(c, 6, columnTop(), k);
+        Images.logo(c, 0, 2, 22, k);
+        Draw.text(c, "AstrixVisuals", 25, 9, Draw.WHITE);
         int accent = accent();
         for (int i = 0; i < LABELS.length; i++) {
-            int[] b = box(i);
-            boolean over = mx >= b[0] && mx < b[0] + b[2] && my >= b[1] && my < b[1] + b[3];
+            int y = 34 + i * STEP;
+            boolean over = mx >= 0 && mx < BUTTON_W && my >= y && my < y + BUTTON_H;
             hover[i] += ((over ? 1f : 0f) - hover[i]) * Math.min(1f, delta * 0.5f);
-            float t = hover[i], r = b[3] / 2f;
-            // Outer glow, thin bright rim, dark glass and a light streak along the top
-            for (int g = 3; g >= 1 && t > 0.02f; g--) {
-                Draw.round(c, b[0] - g, b[1] - g, b[2] + g * 2, b[3] + g * 2, r + g, (int) (t * (48 - g * 12)) << 24 | accent);
-            }
-            Draw.round(c, b[0], b[1], b[2], b[3], r, (int) (55 + t * 160) << 24 | accent);
-            Draw.round(c, b[0] + 0.6f, b[1] + 0.6f, b[2] - 1.2f, b[3] - 1.2f, r - 0.6f, 0xC40D0916);
-            Draw.round(c, b[0] + 0.6f, b[1] + 0.6f, b[2] - 1.2f, b[3] - 1.2f, r - 0.6f, (int) (14 + t * 56) << 24 | accent);
-            Draw.round(c, b[0] + r, b[1] + 1.2f, b[2] - 2 * r, 0.7f, 0, (int) (45 + t * 90) << 24 | 0xFFFFFF);
-            int text = over ? Draw.WHITE : 0xFFC9C3DA;
-            int wide = Draw.width(LABELS[i]) + 18, left = b[0] + (b[2] - wide) / 2;
-            Images.icon(c, ICONS[i], left, b[1] + 5, 12, k, over ? Draw.WHITE : 0xFF000000 | accent);
-            Draw.text(c, LABELS[i], left + 18, b[1] + 7, text);
+            float t = hover[i];
+            Draw.round(c, 0, y, BUTTON_W + t * 6, BUTTON_H, 8.5f, 0xC00E0F18);
+            if (t > 0.02f) Draw.round(c, 0, y, BUTTON_W + t * 6, BUTTON_H, 8.5f, (int) (t * 230) << 24 | accent);
+            Images.icon(c, ICONS[i], 7 + Math.round(t * 3), y + 4, 9, k, Draw.WHITE);
+            Draw.text(c, LABELS[i], 21 + Math.round(t * 3), y + 5, over ? Draw.WHITE : 0xFFC9C7D8);
         }
-        Draw.text(c, note, 90 - Draw.width(note) / 2, 240, Draw.MUTED);
+        Draw.text(c, note, 0, 36 + LABELS.length * STEP, Draw.WHITE);
         Draw.end(c);
 
-        Draw.text(c, "creator: slyxzerx", 8, height - 14, Draw.MUTED);
+        Draw.round(c, width - 194, height - 24, 190, 20, 10, 0xB00E0F18);
+        for (int i = 0; i < THEMES.length; i++) {
+            int[] b = themeButton(i);
+            if (i == theme()) Draw.round(c, b[0], b[1], b[2], b[3], 8, 0xFF000000 | accent);
+            else if (inside(mouseX, mouseY, b)) Draw.round(c, b[0], b[1], b[2], b[3], 8, 0x33FFFFFF);
+            Draw.text(c, THEMES[i], b[0] + (b[2] - Draw.width(THEMES[i])) / 2, b[1] + 4, Draw.WHITE);
+        }
+        Draw.text(c, "Astrix Visuals " + SharedConstants.getGameVersion().getName(), 6, height - 12, 0xFFC9C7D8);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        double mx = (mouseX - originX()) / scale(), my = (mouseY - originY()) / scale();
-        for (int i = 0; i < LABELS.length && button == 0; i++) {
-            int[] b = box(i);
-            if (mx < b[0] || mx >= b[0] + b[2] || my < b[1] || my >= b[1] + b[3]) continue;
+        if (button != 0) return false;
+        for (int i = 0; i < THEMES.length; i++) {
+            if (!inside(mouseX, mouseY, themeButton(i)) || i == theme()) continue;
+            previous = theme();
+            themeChanged = System.currentTimeMillis();
+            Config.set("menuTheme", i);
+            Config.save();
+            return true;
+        }
+        double mx = (mouseX - 6) / scale(), my = (mouseY - columnTop()) / scale();
+        for (int i = 0; i < LABELS.length; i++) {
+            int y = 34 + i * STEP;
+            if (mx < 0 || mx >= BUTTON_W || my < y || my >= y + BUTTON_H) continue;
             switch (i) {
                 case 0 -> client.setScreen(new SelectWorldScreen(this));
                 case 1 -> client.setScreen(new MultiplayerScreen(this));

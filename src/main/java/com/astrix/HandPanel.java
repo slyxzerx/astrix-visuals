@@ -2,18 +2,49 @@ package com.astrix;
 
 import net.minecraft.client.gui.DrawContext;
 
-/** Settings of Custom Hand, used by both the menu card and the chat popup. */
+/** Settings of Custom Hand as one column with sections, used by the menu card and the chat window. */
 final class HandPanel {
-    private static final int HEIGHT = 130;
+    private static final int ROW = 13;
+    private static final String[] ANIMS = {"Обычная", "Вращение", "Разрез", "Пульс", "Толчок"};
+
+    private enum Kind { HEAD, CHECK, PICK, SLIDER, COLOR }
+
+    private record Item(Kind kind, String label, String key, float fallback) {}
+
+    private static final Item[] ITEMS = {
+            new Item(Kind.CHECK, "Включено", "hand", 0),
+            new Item(Kind.PICK, "Анимация", "handAnim", 0),
+            new Item(Kind.SLIDER, "Скор. анимации", "handSpeed", 0.5f),
+            new Item(Kind.SLIDER, "Сила взмаха", "handPower", 0.5f),
+            new Item(Kind.HEAD, "Шейдер", "", 0),
+            new Item(Kind.CHECK, "Шейдер", "handShader", 0),
+            new Item(Kind.PICK, "Вариант", "handShader.style", 0),
+            new Item(Kind.CHECK, "Обводка", "handOutline", 0),
+            new Item(Kind.CHECK, "След руки", "handTrail", 0),
+            new Item(Kind.CHECK, "Только шейдер", "handOnly", 0),
+            new Item(Kind.SLIDER, "Скор. шейдера", "handShaderSpeed", 0.5f),
+            new Item(Kind.SLIDER, "Прозрачность", "handAlpha", 0.5f),
+            new Item(Kind.SLIDER, "Толщина обводки", "handWidth", 0.4f),
+            new Item(Kind.COLOR, "Цвет шейдера", "handfx", 0),
+            new Item(Kind.HEAD, "Основная рука", "", 0),
+            new Item(Kind.SLIDER, "Размер", "hand.3", 0.5f),
+            new Item(Kind.SLIDER, "X смещение", "hand.0", 0.5f),
+            new Item(Kind.SLIDER, "Y смещение", "hand.1", 0.5f),
+            new Item(Kind.SLIDER, "Z смещение", "hand.2", 0.5f),
+            new Item(Kind.HEAD, "Вторая рука", "", 0),
+            new Item(Kind.SLIDER, "Размер", "hand.7", 0.5f),
+            new Item(Kind.SLIDER, "X смещение", "hand.4", 0.5f),
+            new Item(Kind.SLIDER, "Y смещение", "hand.5", 0.5f),
+            new Item(Kind.SLIDER, "Z смещение", "hand.6", 0.5f),
+    };
+
     private boolean open;
-    private int picker = -1;
+    private int picker = -1, x, y, w;
     private float hueNow, satNow, valNow;
-    private static final String[] TABS = {"Правая", "Левая", "Эффект"};
-    private static int tab;
-    private int x, y, w, active = -1;
+    private Item active;
 
     int height() {
-        return HEIGHT + (tab == 2 && open ? Settings.PICKER : 0);
+        return ITEMS.length * ROW + 6 + (open ? Settings.PICKER : 0);
     }
 
     private int color() {
@@ -21,125 +52,133 @@ final class HandPanel {
         return java.awt.Color.HSBtoRGB(Config.num("handHue", Config.hue), 0.6f, 1f);
     }
 
-    private String[] labels() {
-        if (tab == 0) return new String[]{"Размер", "Смещение X", "Смещение Y", "Смещение Z", "Сила взмаха", "Скор. взмаха"};
-        if (tab == 1) return new String[]{"Размер", "Смещение X", "Смещение Y", "Смещение Z"};
-        return new String[]{"Шейдер", "Обводка", "", "Цвет", "Яркость", "Толщина"};
+    private static String chosen(Item item) {
+        if (item.key.equals("handAnim")) {
+            return Config.flag("handAnim") ? ANIMS[1 + Features.style("handAnim") % 4] : ANIMS[0];
+        }
+        return HandFx.SHADERS[(int) Config.num("handShader.style", 0) % HandFx.SHADERS.length];
     }
 
-    /** Setting behind a slider row. Tabs name the main and the off hand. */
-    private String key(int row) {
-        if (tab == 2) return row == 3 ? "handHue" : row == 4 ? "handAlpha" : "handWidth";
-        if (row == 4) return "handPower";
-        if (row == 5) return "handSpeed";
-        int[] order = {3, 0, 1, 2};
-        return "hand." + (tab * 4 + order[row]);
+    private static void pick(Item item, int step) {
+        if (item.key.equals("handAnim")) {
+            int now = Config.flag("handAnim") ? 1 + Features.style("handAnim") % 4 : 0;
+            int next = Math.floorMod(now + step, ANIMS.length);
+            if ((next > 0) != Config.flag("handAnim")) Config.toggle("handAnim");
+            if (next > 0) Config.set("handAnim.style", next - 1);
+        } else {
+            Config.set("handShader.style", Math.floorMod((int) Config.num("handShader.style", 0) + step, HandFx.SHADERS.length));
+        }
+        Config.save();
     }
 
-    private float value(int row) {
-        float fallback = tab == 2 ? (row == 3 ? Config.hue : row == 5 ? 0.4f : 0.5f) : 0.5f;
-        return Config.num(key(row), fallback);
+    /** Top of a row; rows under the colour swatch move down while the palette is open. */
+    private int top(int i) {
+        boolean below = open && i > 13;
+        return y + 4 + i * ROW + (below ? Settings.PICKER : 0);
     }
 
-    private boolean slider(int row) {
-        return tab != 2 || row >= 3;
-    }
-
-    void render(DrawContext c, int left, int top, int width) {
+    void render(DrawContext c, int left, int upper, int width) {
         x = left;
-        y = top;
+        y = upper;
         w = width;
-        int part = (w - 16) / 3;
-        for (int i = 0; i < 3; i++) {
-            int bx = x + 8 + i * part;
-            Draw.round(c, bx, y + 2, part - 2, 14, 6, i == tab ? Config.accent() : 0x22FFFFFF);
-            Draw.text(c, TABS[i], bx + (part - 2 - Draw.width(TABS[i])) / 2, y + 5, i == tab ? 0xFF100C24 : Draw.WHITE);
+        for (int i = 0; i < ITEMS.length; i++) {
+            Item item = ITEMS[i];
+            int row = top(i);
+            switch (item.kind) {
+                case HEAD -> {
+                    int half = Draw.width(item.label) / 2 + 5;
+                    Draw.round(c, x + 8, row + 5, w / 2f - half - 8, 0.7f, 0, 0x22FFFFFF);
+                    Draw.round(c, x + w / 2f + half, row + 5, w / 2f - half - 8, 0.7f, 0, 0x22FFFFFF);
+                    Draw.text(c, item.label, x + w / 2 - Draw.width(item.label) / 2, row + 1, Draw.MUTED);
+                }
+                case CHECK -> {
+                    boolean on = Config.flag(item.key);
+                    Draw.text(c, item.label, x + 8, row + 1, on ? Draw.WHITE : Draw.MUTED);
+                    Draw.round(c, x + w - 18, row + 1, 10, 10, 3, on ? Config.accent() : 0xFF2A2C3A);
+                    if (on) {
+                        for (int d = 0; d < 3; d++) Draw.round(c, x + w - 16 + d, row + 5 + d, 1.5f, 1.5f, 0.7f, 0xFF0E1018);
+                        for (int d = 0; d < 4; d++) Draw.round(c, x + w - 14 + d, row + 7 - d, 1.5f, 1.5f, 0.7f, 0xFF0E1018);
+                    }
+                }
+                case PICK -> {
+                    Draw.text(c, item.label, x + 8, row + 1, Draw.MUTED);
+                    Draw.round(c, x + 90, row - 0.5f, w - 98, 12, 4, 0x1CFFFFFF);
+                    String text = chosen(item);
+                    Draw.text(c, "‹", x + 95, row + 1, Draw.MUTED);
+                    Draw.text(c, "›", x + w - 16, row + 1, Draw.MUTED);
+                    Draw.text(c, text, x + 90 + (w - 98 - Draw.width(text)) / 2, row + 1, Draw.WHITE);
+                }
+                case SLIDER -> {
+                    float v = Config.num(item.key, item.fallback);
+                    int track = w - 104;
+                    Draw.text(c, item.label, x + 8, row + 1, Draw.MUTED);
+                    Draw.round(c, x + 90, row + 5, track, 2, 1, 0xFF2F3242);
+                    Draw.round(c, x + 90, row + 5, track * v, 2, 1, Config.accent());
+                    Draw.round(c, x + 90 + track * v - 3.5f, row + 2.5f, 7, 7, 3.5f, Config.accent());
+                    Draw.round(c, x + 90 + track * v - 2, row + 4, 4, 4, 2, 0xFF12131C);
+                }
+                case COLOR -> {
+                    Draw.text(c, item.label, x + 8, row + 1, Draw.MUTED);
+                    Draw.round(c, x + w - 34, row + 1, 26, 10, 3, color() | 0xFF000000);
+                }
+            }
         }
-        String[] labels = labels();
-        for (int i = 0, row = y + 22; i < labels.length; i++, row += 17) {
-            if (tab == 2 && i == 2) {
-                Draw.round(c, x + 8, row - 3, w - 16, 15, 6, 0x22FFFFFF);
-                String text = "‹  " + HandFx.SHADERS[(int) Config.num("handShader.style", 0) % HandFx.SHADERS.length] + "  ›";
-                Draw.text(c, text, x + (w - Draw.width(text)) / 2, row + 1, Draw.WHITE);
-                continue;
-            }
-            Draw.text(c, labels[i], x + 8, row, Draw.MUTED);
-            if (tab == 2 && i == 3) {
-                Draw.round(c, x + w - 44, row - 2, 36, 12, 5, open ? 0xFFFFFFFF : 0x66FFFFFF);
-                Draw.round(c, x + w - 43, row - 1, 34, 10, 4, color() | 0xFF000000);
-                continue;
-            }
-            if (slider(i)) {
-                int track = w - 100;
-                float v = value(i);
-                Draw.round(c, x + 90, row + 3, track, 4, 2, 0xFF3B3853);
-                Draw.round(c, x + 90, row + 3, track * v, 4, 2, (Config.accent() & 0xFFFFFF) | 0x88000000);
-                Draw.round(c, x + 90 + track * v - 4, row + 1, 8, 8, 4, 0xFFFFFFFF);
-            } else {
-                boolean on = Config.flag(i == 0 ? "handShader" : "handOutline");
-                Draw.round(c, x + w - 38, row - 1, 28, 12, 6, on ? Config.accent() : 0xFF3B3853);
-                Draw.round(c, x + w - 36 + (on ? 16 : 0), row + 1, 8, 8, 4, 0xFFFFFFFF);
-            }
-        }
-        if (tab == 2 && open) Settings.palette(c, x + 8, y + HEIGHT, w - 16, hueNow, satNow, valNow);
+        if (open) Settings.palette(c, x + 8, top(13) + ROW, w - 16, hueNow, satNow, valNow);
     }
 
     void click(double mouseX, double mouseY, int button) {
-        if (mouseY >= y && mouseY < y + 18) {
-            int i = (int) ((mouseX - x - 8) / ((w - 16) / 3));
-            tab = Math.max(0, Math.min(2, i));
-            return;
-        }
-        if (tab == 2 && open && mouseY >= y + HEIGHT - 4) {
-            int top = y + HEIGHT;
-            if (mouseY < top + 10) {
-                int n = (int) Math.floor((mouseX - x - 8) / ((w - 16) / (double) Settings.PRESETS.length));
-                if (n >= 0 && n < Settings.PRESETS.length) {
-                    Config.setColor("handfx.rgb", Settings.PRESETS[n]);
-                    Config.save();
-                    open = false;
+        if (open) {
+            int from = top(13) + ROW;
+            if (mouseY >= from - 2 && mouseY < from + Settings.PICKER) {
+                if (mouseY < from + 10) {
+                    int n = (int) Math.floor((mouseX - x - 8) / ((w - 16) / (double) Settings.PRESETS.length));
+                    if (n >= 0 && n < Settings.PRESETS.length) {
+                        Config.setColor("handfx.rgb", Settings.PRESETS[n]);
+                        Config.save();
+                        open = false;
+                    }
+                    return;
                 }
+                if (mouseY >= from + 12 && mouseY < from + 62) picker = 0;
+                else if (mouseY >= from + 64 && mouseY < from + 78) picker = 1;
+                if (picker >= 0) drag(mouseX, mouseY);
                 return;
             }
-            if (mouseY >= top + 12 && mouseY < top + 62) picker = 0;
-            else if (mouseY >= top + 64 && mouseY < top + 78) picker = 1;
-            if (picker >= 0) drag(mouseX, mouseY);
-            return;
         }
-        String[] labels = labels();
-        for (int i = 0, row = y + 22; i < labels.length; i++, row += 17) {
-            if (mouseY < row - 4 || mouseY >= row + 13) continue;
-            if (tab == 2 && i == 3) {
-                open = !open;
-                if (open) {
+        for (int i = 0; i < ITEMS.length; i++) {
+            if (mouseY < top(i) - 1 || mouseY >= top(i) + ROW - 1) continue;
+            Item item = ITEMS[i];
+            switch (item.kind) {
+                case CHECK -> Config.toggle(item.key);
+                case PICK -> pick(item, mouseX < x + 90 + (w - 98) / 2.0 || button == 1 ? -1 : 1);
+                case SLIDER -> {
+                    if (button == 0 && mouseX >= x + 84) {
+                        active = item;
+                        drag(mouseX, mouseY);
+                    }
+                }
+                case COLOR -> {
+                    open = !open;
                     int rgb = color();
                     float[] hsb = java.awt.Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
                     hueNow = hsb[0];
                     satNow = hsb[1];
                     valNow = hsb[2];
                 }
-            } else if (!slider(i)) {
-                if (i == 2) {
-                    int n = HandFx.SHADERS.length;
-                    int step = mouseX < x + w / 2.0 || button == 1 ? n - 1 : 1;
-                    Config.set("handShader.style", ((int) Config.num("handShader.style", 0) + step) % n);
-                    Config.save();
-                } else Config.toggle(i == 0 ? "handShader" : "handOutline");
-            } else if (button == 0 && mouseX >= x + 84) {
-                active = i;
-                drag(mouseX, mouseY);
+                default -> { }
             }
+            return;
         }
     }
 
     void drag(double mouseX, double mouseY) {
-        if (active >= 0) Config.set(key(active), share((mouseX - x - 90) / (w - 100)));
+        if (active != null) Config.set(active.key, share((mouseX - x - 90) / (w - 104)));
         if (picker < 0) return;
         float across = share((mouseX - x - 8) / (w - 16));
         if (picker == 1) hueNow = across;
         else {
             satNow = across;
-            valNow = 1 - share((mouseY - y - HEIGHT - 12) / 48);
+            valNow = 1 - share((mouseY - top(13) - ROW - 12) / 48);
         }
         Config.setColor("handfx.rgb", java.awt.Color.HSBtoRGB(hueNow, satNow, valNow));
     }
@@ -149,8 +188,8 @@ final class HandPanel {
     }
 
     boolean release() {
-        if (active < 0 && picker < 0) return false;
-        active = -1;
+        if (active == null && picker < 0) return false;
+        active = null;
         picker = -1;
         Config.save();
         return true;

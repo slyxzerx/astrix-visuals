@@ -58,33 +58,21 @@ public final class Hud {
         }
 
         if (show(Config.EFFECTS)) {
-            List<String[]> rows = new ArrayList<>();
-            List<StatusEffectInstance> effects = new ArrayList<>();
+            List<Row> rows = new ArrayList<>();
             for (StatusEffectInstance effect : player.getStatusEffects()) {
                 if (!effect.shouldShowIcon()) continue;
-                effects.add(effect);
                 int seconds = effect.getDuration() / 20;
-                String time = effect.isInfinite() ? "∞" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+                String time = effect.isInfinite() ? "∞" : seconds < 60 ? seconds + "s" : seconds / 60 + "m" + seconds % 60 + "s";
                 String name = effect.getEffectType().value().getName().getString();
-                if (effect.getAmplifier() > 0) name += " " + (effect.getAmplifier() + 1);
-                rows.add(new String[]{name, time});
+                if (effect.getAmplifier() > 0) name += " " + roman(effect.getAmplifier() + 1);
+                int color = 0xFF000000 | effect.getEffectType().value().getColor();
+                var sprite = mc.getStatusEffectSpriteManager().getSprite(effect.getEffectType());
+                rows.add(new Row(name, time, color, (ctx, y) -> ctx.drawSpriteStretched(RenderLayer::getGuiTextured, sprite, 14, y, 10, 10)));
             }
-            if (rows.isEmpty() && editing) rows.add(new String[]{"Пример эффекта", "1:00"});
-            if (!rows.isEmpty()) {
-                open(c, Config.EFFECTS, 150, 22 + rows.size() * 18);
-                Draw.text(c, "Potions", 8, 6, Config.accent());
-                for (int i = 0; i < rows.size(); i++) {
-                    int y = 19 + i * 18;
-                    Draw.round(c, 6, y, 16, 16, 5, 0x22FFFFFF);
-                    if (i < effects.size()) {
-                        c.drawSpriteStretched(RenderLayer::getGuiTextured,
-                                mc.getStatusEffectSpriteManager().getSprite(effects.get(i).getEffectType()), 7, y + 1, 14, 14);
-                    }
-                    Draw.text(c, Draw.fit(rows.get(i)[0], 80), 27, y + 4, Draw.WHITE);
-                    Draw.text(c, rows.get(i)[1], 142 - Draw.width(rows.get(i)[1]), y + 4, Draw.MUTED);
-                }
-                Draw.end(c);
+            if (rows.isEmpty() && editing) {
+                rows.add(new Row("Strength I", "3s", 0xFFFFC820, icon(new ItemStack(Items.IRON_SWORD))));
             }
+            card(c, Config.EFFECTS, "Potions", false, rows);
         }
 
         if (show(Config.SPOTIFY) && (Spotify.running || editing)) {
@@ -120,19 +108,20 @@ public final class Hud {
 
         if (show(Config.ARMOR)) {
             boolean vertical = (int) Config.num("armor.style", 0) == 1;
-            open(c, Config.ARMOR, vertical ? 30 : 96, vertical ? 112 : 34);
+            open(c, Config.ARMOR, vertical ? 28 : 90, vertical ? 96 : 27);
             for (int i = 0; i < 4; i++) {
                 ItemStack stack = inventory.armor.get(3 - i);
-                int x = vertical ? 6 : 6 + i * 22;
-                int y = vertical ? 4 + i * 27 : 4;
-                Draw.round(c, x, y, 18, 18, 5, 0x1CFFFFFF);
-                if (stack.isEmpty()) continue;
-                c.drawItem(stack, x + 1, y + 1);
-                if (stack.isDamageable()) {
-                    float left = 1f - stack.getDamage() / (float) stack.getMaxDamage();
-                    Draw.round(c, x, y + 21, 18, 3, 1.5f, 0x33FFFFFF);
-                    Draw.round(c, x, y + 21, 18 * left, 3, 1.5f, java.awt.Color.HSBtoRGB(left * 0.33f, 0.7f, 1f) | 0xFF000000);
+                if (stack.isEmpty() && editing) {
+                    stack = new ItemStack(new net.minecraft.item.Item[]{Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE,
+                            Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS}[i]);
                 }
+                if (stack.isEmpty()) continue;
+                int x = vertical ? 6 : 7 + i * 20;
+                int y = vertical ? 4 + i * 23 : 4;
+                c.drawItem(stack, x, y);
+                float left = stack.isDamageable() ? 1f - stack.getDamage() / (float) stack.getMaxDamage() : 1f;
+                Draw.round(c, x, y + 18.5f, 16, 1.5f, 0.7f, 0x33FFFFFF);
+                Draw.round(c, x, y + 18.5f, 16 * left, 1.5f, 0.7f, java.awt.Color.HSBtoRGB(left * 0.33f, 0.6f, 0.95f) | 0xFF000000);
             }
             Draw.end(c);
         }
@@ -153,16 +142,20 @@ public final class Hud {
         }
 
         if (show(Config.COOLDOWNS)) {
-            List<String[]> rows = new ArrayList<>();
+            List<Row> rows = new ArrayList<>();
             List<Object> seen = new ArrayList<>();
             for (int i = 0; i < inventory.size(); i++) {
                 ItemStack stack = inventory.getStack(i);
                 if (stack.isEmpty() || seen.contains(stack.getItem())) continue;
                 seen.add(stack.getItem());
                 float left = player.getItemCooldownManager().getCooldownProgress(stack, 0f);
-                if (left > 0) rows.add(new String[]{stack.getName().getString(), Math.round(left * 100) + "%"});
+                if (left > 0) rows.add(new Row(stack.getName().getString(), timeLeft(stack.getItem(), left), 0xFF6BE08A, icon(stack)));
+                else started.remove(stack.getItem());
             }
-            list(c, Config.COOLDOWNS, "Cooldowns", rows, editing);
+            if (rows.isEmpty() && editing) {
+                rows.add(new Row("Chorus Fruit", "0:00", 0xFF6BE08A, icon(new ItemStack(Items.CHORUS_FRUIT))));
+            }
+            card(c, Config.COOLDOWNS, "Cooldowns", true, rows);
         }
 
         if (show(Config.TNT)) tnt(c, mc, player, editing);
@@ -215,8 +208,13 @@ public final class Hud {
         }
 
         if (show(Config.COMBO) && (Combat.combo > 0 || editing)) {
-            bar(c, Config.COMBO, "Hits", "x" + Math.max(Combat.combo, 1),
-                    1f - (System.currentTimeMillis() - Combat.hitTime) / 3000f);
+            open(c, Config.COMBO, 40, 20, true);
+            String value = "x" + Math.max(Combat.combo, 1);
+            Draw.text(c, value, 20 - Draw.width(value) / 2, 3, Draw.WHITE);
+            float left = Math.max(0, 1f - (System.currentTimeMillis() - Combat.hitTime) / 3000f);
+            Draw.round(c, 10, 15, 20, 2.5f, 1.2f, 0x44FFFFFF);
+            if (left > 0) Draw.round(c, 10, 15, 20 * left, 2.5f, 1.2f, Config.accent());
+            Draw.end(c);
         }
 
         float threshold = 4f + Features.value("lowHp", 0) * 10f;
@@ -369,66 +367,70 @@ public final class Hud {
         float max = Math.max(1f, target.getMaxHealth());
 
         int id = Config.TARGET;
-        open(c, id, 140, 40);
+        open(c, id, 134, 40);
         int back = Config.background(Config.opacity[id]);
         boolean neon = (int) Config.num("targethud.style", 0) == 1;
         int glow = Config.accent() & 0xFFFFFF;
         if (neon) {
-            // Soft light around the panel, then the panel again on top
-            for (int i = 4; i >= 1; i--) Draw.round(c, -i, -i, 140 + i * 2, 40 + i * 2, 6 + i, (60 - i * 11) << 24 | glow);
-            Draw.round(c, -0.7f, -0.7f, 141.4f, 41.4f, 6.7f, 0xFF000000 | glow);
-            Draw.round(c, 0, 0, 140, 40, 6, 0xF5000000 | (back & 0xFFFFFF));
+            for (int i = 4; i >= 1; i--) Draw.round(c, -i, -i, 134 + i * 2, 40 + i * 2, 8 + i, (60 - i * 11) << 24 | glow);
+            Draw.round(c, -0.7f, -0.7f, 135.4f, 41.4f, 8.7f, 0xFF000000 | glow);
+            Draw.round(c, 0, 0, 134, 40, 8, 0xF5000000 | (back & 0xFFFFFF));
         }
-        Draw.round(c, 5, 5, 30, 30, 7, 0x22FFFFFF);
         if (target instanceof AbstractClientPlayerEntity other) {
-            PlayerSkinDrawer.draw(c, other.getSkinTextures(), 8, 8, 24);
-        } else if (!face(c, target, 8, 8)) {
-            Images.logo(c, 9, 9, 22, Config.size[id]);
+            PlayerSkinDrawer.draw(c, other.getSkinTextures(), 8, 7, 20);
+        } else {
+            c.getMatrices().push();
+            c.getMatrices().translate(8f, 7f, 0f);
+            c.getMatrices().scale(20 / 24f, 20 / 24f, 1f);
+            if (!face(c, target, 0, 0)) Images.logo(c, 0, 0, 24, Config.size[id]);
+            c.getMatrices().pop();
         }
-        Draw.text(c, Draw.fit(target.getName().getString(), 96), 40, 7, Draw.WHITE);
-        Draw.text(c, String.format(Locale.ROOT, "%.1f HP", shownHp), 40, 18, Draw.MUTED);
-        if (neon) Draw.round(c, 38, 29, 4 + 94 * Math.min(1f, shownHp / max), 8, 4, 0x55000000 | glow);
-        Draw.round(c, 40, 31, 94, 4, 2, 0x33FFFFFF);
-        Draw.round(c, 40, 31, 94 * Math.min(1f, trailHp / max), 4, 2, 0x88FFFFFF);
-        Draw.round(c, 40, 31, 94 * Math.min(1f, shownHp / max), 4, 2, Config.accent());
+        String hp = Math.round(shownHp) + "hp";
+        Draw.text(c, Draw.fit(target.getName().getString(), 96 - Draw.width(hp)), 33, 12, Draw.WHITE);
+        Draw.text(c, hp, 126 - Draw.width(hp), 12, Config.accent());
+        Draw.round(c, 8, 30, 118, 4.5f, 2.2f, 0x33FFFFFF);
+        Draw.round(c, 8, 30, 118 * Math.min(1f, trailHp / max), 4.5f, 2.2f, 0x88FFFFFF);
+        Draw.round(c, 8, 30, 118 * Math.min(1f, shownHp / max), 4.5f, 2.2f, Config.accent());
 
-        // Only icons, no names: what is held, then the armor from head to feet
+        // Below: the held item in its own square, then what is worn
         List<ItemStack> gear = new ArrayList<>();
-        List<net.minecraft.entity.EquipmentSlot> slots = List.of(net.minecraft.entity.EquipmentSlot.MAINHAND,
-                net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
-                net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET,
-                net.minecraft.entity.EquipmentSlot.OFFHAND);
-        for (var slot : slots) {
+        for (var slot : new net.minecraft.entity.EquipmentSlot[]{net.minecraft.entity.EquipmentSlot.MAINHAND,
+                net.minecraft.entity.EquipmentSlot.OFFHAND, net.minecraft.entity.EquipmentSlot.HEAD,
+                net.minecraft.entity.EquipmentSlot.CHEST, net.minecraft.entity.EquipmentSlot.LEGS,
+                net.minecraft.entity.EquipmentSlot.FEET}) {
             ItemStack stack = target.getEquippedStack(slot);
             if (!stack.isEmpty()) gear.add(stack);
         }
-        // While the chat is open there is always something to look at
-        if (gear.isEmpty() && editing) gear = List.of(new ItemStack(Items.NETHERITE_SWORD), new ItemStack(Items.NETHERITE_HELMET),
-                new ItemStack(Items.NETHERITE_CHESTPLATE));
-        if (!gear.isEmpty()) {
-            Draw.round(c, 0, 43, 8 + gear.size() * 21, 24, 6, back);
-            for (int i = 0; i < gear.size(); i++) c.drawItem(gear.get(i), 6 + i * 21, 47);
+        if (gear.isEmpty() && editing) gear.add(new ItemStack(Items.DIAMOND_SWORD));
+        float from = 67 - (gear.size() * 23 - 2) / 2f;
+        for (int i = 0; i < gear.size(); i++) {
+            c.getMatrices().push();
+            c.getMatrices().translate(from + i * 23, 44f, 0f);
+            Draw.round(c, 0, 0, 21, 21, 5, back);
+            c.drawItem(gear.get(i), 2, 2);
+            c.getMatrices().pop();
         }
 
-        if (target.isUsingItem()) {
-            ItemStack used = target.getActiveItem();
-            int total = used.getMaxUseTime(target);
+        // The circle: what the target is doing right now
+        boolean using = target.isUsingItem();
+        if (using || editing) {
+            ItemStack used = using ? target.getActiveItem() : new ItemStack(Items.GOLDEN_APPLE);
+            int total = using ? used.getMaxUseTime(target) : 32;
             boolean timed = total > 0 && total < 1200;
-            float done = timed ? 1f - target.getItemUseTimeLeft() / (float) total : 1f;
-            // Food and drinks count down; a shield or a bow counts the time it is held
-            float seconds = (timed ? target.getItemUseTimeLeft() : target.getItemUseTime()) / 20f;
-            // Moves to the left side when there is no room on the right
+            float done = !using ? 0.65f : timed ? 1f - target.getItemUseTimeLeft() / (float) total : 1f;
             boolean fits = BOUNDS[id][0] + 172 * Config.size[id] <= c.getScaledWindowWidth();
-            int cx = fits ? 157 : -17;
-            Draw.round(c, cx - 14, 6, 28, 28, 14, back);
-            for (int i = 0; i < 40; i++) {
-                double a = -Math.PI / 2 + Math.PI * 2 * i / 40;
-                Draw.round(c, cx + (float) Math.cos(a) * 13 - 1, 20 + (float) Math.sin(a) * 13 - 1, 2, 2, 1,
-                        i / 40f < done ? Config.accent() : 0x33FFFFFF);
+            int cx = fits ? 154 : -20;
+            Draw.round(c, cx - 16, 4, 32, 32, 16, back);
+            for (int i = 0; i < 64; i++) {
+                double a = -Math.PI / 2 + Math.PI * 2 * i / 64;
+                Draw.round(c, cx + (float) Math.cos(a) * 13 - 1.2f, 20 + (float) Math.sin(a) * 13 - 1.2f, 2.4f, 2.4f, 1.2f,
+                        i / 64f < done ? Config.accent() : 0x26FFFFFF);
             }
             c.drawItem(used, cx - 8, 12);
-            String left = String.format(Locale.ROOT, "%.1fс", seconds);
-            Draw.text(c, left, cx - Draw.width(left) / 2, 36, Draw.WHITE);
+            if (using) {
+                String left = String.format(Locale.ROOT, "%.1fс", (timed ? target.getItemUseTimeLeft() : target.getItemUseTime()) / 20f);
+                Draw.text(c, left, cx - Draw.width(left) / 2, 38, Draw.WHITE);
+            }
         }
         Draw.end(c);
     }
@@ -463,16 +465,23 @@ public final class Hud {
         List<String> rows = new ArrayList<>();
         for (Entity e : mc.world.getEntities()) {
             if (e instanceof TntEntity tnt && rows.size() < 4 && player.canSee(tnt)) {
-                rows.add(String.format(Locale.ROOT, "TNT %.1f", tnt.getFuse() / 20f));
+                rows.add(String.format(Locale.ROOT, "%.1fs", tnt.getFuse() / 20f));
             }
         }
-        if (rows.isEmpty() && editing) rows.add("TNT 4.0");
+        if (rows.isEmpty() && editing) rows.add("1.7s");
         if (rows.isEmpty()) return;
         int w = 40;
-        int h = rows.size() * 11 + 1;
+        int h = rows.size() * 12 + 2;
         open(c, Config.TNT, w, h);
-        Draw.round(c, 0, 0, w, h, 4, ((int) (Config.opacity[Config.TNT] * 255) << 24) | 0xD02B2B);
-        for (int i = 0; i < rows.size(); i++) Draw.text(c, rows.get(i), (w - Draw.width(rows.get(i))) / 2, 2 + i * 11, Draw.WHITE);
+        Draw.round(c, 0, 0, w, h, 4, ((int) (Config.opacity[Config.TNT] * 170) << 24) | 0xB02020);
+        for (int i = 0; i < rows.size(); i++) {
+            c.getMatrices().push();
+            c.getMatrices().translate(3f, 2f + i * 12, 0f);
+            c.getMatrices().scale(0.625f, 0.625f, 1f);
+            c.drawItem(new ItemStack(Items.TNT), 0, 0);
+            c.getMatrices().pop();
+            Draw.text(c, rows.get(i), 36 - Draw.width(rows.get(i)), 3 + i * 12, Draw.WHITE);
+        }
         Draw.end(c);
     }
 
@@ -533,8 +542,76 @@ public final class Hud {
         return appear[id] > 0.02f;
     }
 
-    /** Places a panel, draws its blurred background and moves drawing into its own coordinates. */
+    private interface Icon {
+        void draw(DrawContext c, int y);
+    }
+
+    private record Row(String name, String time, int color, Icon icon) {}
+
+    private static Icon icon(ItemStack stack) {
+        return (c, y) -> {
+            c.getMatrices().push();
+            c.getMatrices().translate(14f, (float) y, 0f);
+            c.getMatrices().scale(0.625f, 0.625f, 1f);
+            c.drawItem(stack, 0, 0);
+            c.getMatrices().pop();
+        };
+    }
+
+    private static String roman(int n) {
+        String[] names = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+        return n >= 1 && n <= names.length ? names[n - 1] : String.valueOf(n);
+    }
+
+    /** When a cooldown was first seen and how much of it was left then. */
+    private static final java.util.Map<net.minecraft.item.Item, float[]> started = new java.util.HashMap<>();
+    private static final long origin = System.currentTimeMillis();
+
+    /** The game only tells the share left, so the seconds come from how fast it shrinks. */
+    private static String timeLeft(net.minecraft.item.Item item, float left) {
+        float now = (System.currentTimeMillis() - origin) / 1000f;
+        float[] first = started.get(item);
+        if (first == null || left > first[0] + 0.01f) started.put(item, first = new float[]{left, now});
+        float gone = first[0] - left;
+        if (gone < 0.02f) return Math.round(left * 100) + "%";
+        int seconds = (int) Math.ceil(left * (now - first[1]) / gone);
+        return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    /** A titled card: icon and name on top, then rows with a coloured mark, an icon and the time. */
+    private static void card(DrawContext c, int id, String title, boolean watch, List<Row> rows) {
+        if (rows.isEmpty()) return;
+        int wide = 0;
+        for (Row r : rows) wide = Math.max(wide, Draw.width(r.name) + Draw.width(r.time));
+        int w = Math.max(104, wide + 46), h = 25 + rows.size() * 15;
+        open(c, id, w, h);
+        if (watch) {
+            Draw.ring(c, 13, 12.5f, 4.5f, 1.2f, Config.accent());
+            Draw.round(c, 12.4f, 9.5f, 1.2f, 3.5f, 0.6f, Config.accent());
+            Draw.round(c, 11.5f, 5.5f, 3, 1.2f, 0.6f, Config.accent());
+        } else {
+            for (int i = 0; i < 5; i++) Draw.round(c, 13 - i * 0.8f - 0.4f, 6 + i * 1.3f, 0.8f + i * 1.6f, 1.4f, 0.5f, Config.accent());
+            Draw.round(c, 8.6f, 10, 8.8f, 8, 4, Config.accent());
+            Draw.round(c, 11, 13, 4, 4, 2, 0xFF151622);
+        }
+        Draw.text(c, title, 23, 7, Draw.WHITE);
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            int y = 23 + i * 15;
+            Draw.round(c, 8, y, 1.5f, 10, 0.7f, r.color);
+            r.icon.draw(c, y);
+            Draw.text(c, r.name, 28, y + 1, 0xFFC9C7D8);
+            Draw.text(c, r.time, w - 8 - Draw.width(r.time), y + 1, Draw.WHITE);
+        }
+        Draw.end(c);
+    }
+
     private static void open(DrawContext c, int id, int w, int h) {
+        open(c, id, w, h, false);
+    }
+
+    /** Places a panel, draws its blurred background and moves drawing into its own coordinates. */
+    private static void open(DrawContext c, int id, int w, int h, boolean bare) {
         float k = Config.size[id];
         Config.use("p" + id);
         int[] b = BOUNDS[id];
@@ -548,9 +625,10 @@ public final class Hud {
         Draw.begin(c, Math.round(b[0] + b[2] * (1 - zoom) / 2), Math.round(b[1] + b[3] * (1 - zoom) / 2), k * zoom);
         Draw.alpha = e;
         Draw.rounding(Config.num("round" + id, Config.num("round", 0.5f)));
-        Draw.shadow(c, w, h, 6, Config.num("sh" + id, 0.45f), 2f + Config.num("shb" + id, 0.5f) * 16f);
-        Draw.blur(c, 0, 0, w, h, 6, Math.max(Config.blur[id], 1f - e));
-        Draw.round(c, 0, 0, w, h, 6, Config.background(Config.opacity[id]));
+        if (bare) return;
+        Draw.shadow(c, w, h, 8, Config.num("sh" + id, 0.45f), 2f + Config.num("shb" + id, 0.5f) * 16f);
+        Draw.blur(c, 0, 0, w, h, 8, Math.max(Config.blur[id], 1f - e));
+        Draw.round(c, 0, 0, w, h, 8, Config.background(Config.opacity[id]));
     }
 
     private static void row(DrawContext c, int y, String left, String right) {

@@ -20,6 +20,9 @@ import java.util.Locale;
 import java.util.Random;
 
 public class MenuScreen extends Screen {
+    private static final String[] DOCK = {"visuals", "friends", "configs", "settings"};
+    private static final int[] DOCK_TABS = {0, 3, 4, 5};
+    private static final float[] ACCENT_HUES = {0.0f, 0.16f, 0.36f, 0.54f, 0.75f, 0.70f, 0.85f};
     private static final int W = 440;
     private static final int H = 276;
     private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Friends", "Configs"};
@@ -27,7 +30,7 @@ public class MenuScreen extends Screen {
     private static final String[] ANIMATIONS = {"Зум", "Слева", "Снизу", "Сборка из частей", "Молния",
             "Чёрная дыра", "Антиматерия", "Глитч", "Без анимации", "Из атомов"};
     private static final int FRIENDS = 3, CONFIGS = 4, SETTINGS = 5, PROFILE = 6;
-    private static final int CELL = 187, HEAD = 29, LIST_TOP = 42, LIST_BOTTOM = 260;
+    private static final int CELL = 207, HEAD = 29, LIST_TOP = 42, LIST_BOTTOM = 260;
     private static final long started = System.currentTimeMillis();
     private String note = "";
     private static int tab = 0;
@@ -54,7 +57,8 @@ public class MenuScreen extends Screen {
     private static final String[] SIZE_NAMES = {"100%", "95%", "90%"};
 
     private float zoom() {
-        return SIZES[(int) Config.num("menuSize", 1) % SIZES.length];
+        // Small windows shrink the panel so the dock under it stays on screen
+        return Math.min(SIZES[(int) Config.num("menuSize", 1) % SIZES.length], height / 326f);
     }
 
     private int originX() {
@@ -92,9 +96,9 @@ public class MenuScreen extends Screen {
     protected void init() {
         search = new TextFieldWidget(textRenderer, left() + 180, top() + 11, 86, 18, Text.literal("Поиск"));
         search.setChangedListener(text -> scrollTarget = 0);
-        friend = new TextFieldWidget(textRenderer, left() + 54, top() + 66, 274, 18, Text.literal("Ник друга"));
+        friend = new TextFieldWidget(textRenderer, left() + 32, top() + 66, 274, 18, Text.literal("Ник друга"));
         friend.setMaxLength(16);
-        config = new TextFieldWidget(textRenderer, left() + 54, top() + 66, 274, 18, Text.literal("Имя конфига"));
+        config = new TextFieldWidget(textRenderer, left() + 32, top() + 66, 274, 18, Text.literal("Имя конфига"));
         config.setMaxLength(24);
         // Selectable only: they are drawn by hand in the client style
         addSelectableChild(search);
@@ -133,7 +137,7 @@ public class MenuScreen extends Screen {
             float open = progress.getOrDefault(f, 0f);
             int height = HEAD + (open > 0 ? Math.round(open * box(f).height()) : 0);
             int column = i % 2;
-            cells.add(new Cell(f, left() + 54 + column * (CELL + 6), top() + LIST_TOP + bottom[column] - Math.round(scroll), height));
+            cells.add(new Cell(f, left() + 10 + column * (CELL + 6), top() + LIST_TOP + bottom[column] - Math.round(scroll), height));
             bottom[column] += height + 4;
         }
         return cells;
@@ -303,11 +307,13 @@ public class MenuScreen extends Screen {
         Draw.shadow(c, W, H, 12, 0.6f, 18f);
         c.getMatrices().pop();
         Draw.round(c, x, y, W, H, 12, Config.background(0.95f));
-        Draw.round(c, x, y, 44, H, 12, Config.text("menuSide.rgb", "").isEmpty() ? 0x2A000000 : 0xE6000000 | (Config.colorOf("menuSide") & 0xFFFFFF));
-        Images.logo(c, x + 10, y + 8, 24, zoom());
-        Draw.text(c, "Astrix", x + 54, y + 10, Draw.WHITE);
-        String title = !search.getText().isEmpty() ? "Поиск" : tab == SETTINGS ? "Настройки" : tab == PROFILE ? "Профиль" : TABS[tab];
-        Draw.text(c, title, x + 54, y + 22, accent);
+        Images.logo(c, x + 8, y + 8, 24, zoom());
+        int tx = x + 38;
+        for (int i = 0; i < 3; i++) {
+            boolean here = tab == i && search.getText().isEmpty();
+            Draw.text(c, TABS[i], tx, y + 16, here ? Draw.WHITE : inside(mouseX, mouseY, tx - 4, y + 10, Draw.width(TABS[i]) + 8, 20) ? 0xFFC9C7D8 : 0xFF6F6D86);
+            tx += Draw.width(TABS[i]) + 8;
+        }
 
         String name = client.getSession().getUsername();
         Images.avatar(c, x + W - 34, y + 8, 24, zoom());
@@ -322,22 +328,31 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < 3; i++) Draw.round(c, nick - 49, y + 15 + i * 4.3f, 10, 1.5f, 0.7f, Draw.WHITE);
         search.setX(nick - 146);
         search.setY(y + 11);
+        // Dock under the panel
+        Draw.round(c, x + W / 2 - 80, y + H - 6, 160, 30, 10, Config.background(0.97f));
         int hovered = -1;
-        for (int i = 0; i < ICONS.length; i++) {
-            int ty = y + 40 + i * 30;
-            if (inside(mouseX, mouseY, x + 11, ty + 2, 22, 22)) hovered = i;
-            if (i == tab || hovered == i) Draw.round(c, x + 11, ty + 2, 22, 22, 7, (accent & 0xFFFFFF) | (i == tab ? 0x66000000 : 0x33000000));
-            Images.icon(c, ICONS[i], x + 15, ty + 6, 14, zoom(), i == tab ? -1 : Draw.MUTED);
+        for (int i = 0; i < DOCK.length; i++) {
+            int dx = x + W / 2 - 74 + i * 30;
+            if (inside(mouseX, mouseY, dx, y + H - 2, 28, 22)) hovered = i;
+            boolean here = tab == DOCK_TABS[i];
+            if (here || hovered == i) Draw.round(c, dx + 3, y + H - 2, 22, 22, 7, here ? accent : (accent & 0xFFFFFF) | 0x33000000);
+            Images.icon(c, DOCK[i], dx + 7, y + H + 2, 14, zoom(), here ? 0xFF10121C : Draw.MUTED);
         }
-        boolean gear = inside(mouseX, mouseY, x + 11, y + H - 32, 22, 22);
-        if (gear || tab == SETTINGS) Draw.round(c, x + 11, y + H - 32, 22, 22, 7, (accent & 0xFFFFFF) | 0x44000000);
-        Images.icon(c, "settings", x + 15, y + H - 28, 14, zoom(), tab == SETTINGS || gear ? -1 : Draw.MUTED);
 
         field(c, search, "Поиск...");
+        boolean shifted = tab >= FRIENDS && search.getText().isEmpty();
+        if (shifted) {
+            c.getMatrices().push();
+            c.getMatrices().translate(-22f, 0f, 0f);
+            mouseX += 22;
+        }
         if (listing()) {
             list(c, mouseX, mouseY);
         } else if (tab == FRIENDS) {
+            c.getMatrices().push();
+            c.getMatrices().translate(22f, 0f, 0f);
             field(c, friend, "Ник друга...");
+            c.getMatrices().pop();
             button(c, x + 336, y + 66, 94, "Добавить", true);
             for (int i = 0; i < Math.min(7, Config.friends.size()); i++) {
                 String who = Config.friends.get(i);
@@ -350,7 +365,10 @@ public class MenuScreen extends Screen {
                 Draw.text(c, "✕", x + W - 24, fy + 5, Draw.MUTED);
             }
         } else if (tab == CONFIGS) {
+            c.getMatrices().push();
+            c.getMatrices().translate(22f, 0f, 0f);
             field(c, config, "Имя конфига...");
+            c.getMatrices().pop();
             button(c, x + 336, y + 66, 94, "Создать", true);
             List<String> names = Config.profileNames();
             for (int i = 0; i < Math.min(7, names.size()); i++) {
@@ -375,11 +393,20 @@ public class MenuScreen extends Screen {
             stat(c, x + 181, y + 154, "Друзья", String.valueOf(Config.friends.size()));
             stat(c, x + 308, y + 154, "В игре", (System.currentTimeMillis() - started) / 60000 + " мин");
             button(c, x + 54, y + 206, 140, "Выбрать аватарку", true);
+            button(c, x + W - 92, y + 206, 82, "Закрыть", false);
+            Draw.round(c, x + 202, y + 200, 140, 32, 8, 0x14FFFFFF);
+            Draw.text(c, "Astrix Lifetime", x + 208, y + 204, Draw.WHITE);
+            Draw.text(c, "∞", x + 332, y + 204, Draw.MUTED);
+            Draw.round(c, x + 208, y + 220, 100, 3, 1.5f, accent);
+            Draw.text(c, "100%", x + 312, y + 216, accent);
         } else if (colors) {
-            chip(c, x + 120, y + 14, "Назад", false, 78);
+            chip(c, x + 120, y + 42, "Назад", false, 78);
             colorPage(c, x, y);
         } else {
-            chip(c, x + 120, y + 14, "Цвета меню", false, 78);
+            chip(c, x + 120, y + 42, "Цвета меню", false, 78);
+            for (int i = 0; i < ACCENT_HUES.length; i++) {
+                Draw.round(c, x + 209 + i * 15, y + 45, 9, 9, 4.5f, java.awt.Color.HSBtoRGB(ACCENT_HUES[i], 0.52f, 1f) | 0xFF000000);
+            }
             card(c, x + 54, y + 62, W - 64, 108, "Анимация открытия");
             for (int i = 0; i < SIZES.length; i++) {
                 chip(c, x + W - 124 + i * 37, y + 64, SIZE_NAMES[i], (int) Config.num("menuSize", 1) == i, 34);
@@ -402,12 +429,13 @@ public class MenuScreen extends Screen {
             for (int i = 0; i < 4; i++) chip(c, x + 62 + i * 91, y + 234, corners[i], corner == i, 87);
         }
 
+        if (shifted) c.getMatrices().pop();
         Draw.text(c, "by: slyxzerx", x + W - 10 - Draw.width("by: slyxzerx"), y + H - 12, Config.accent());
-        if (hovered >= 0 || gear) {
-            String label = gear ? "Настройки" : TABS[hovered];
-            int ty = gear ? y + H - 30 : y + 44 + hovered * 30;
-            Draw.round(c, x - Draw.width(label) - 14, ty, Draw.width(label) + 12, 18, 6, 0xF6141226);
-            Draw.text(c, label, x - Draw.width(label) - 8, ty + 5, Draw.WHITE);
+        if (hovered >= 0) {
+            String label = hovered == 3 ? "Настройки" : TABS[DOCK_TABS[hovered]];
+            int dx = x + W / 2 - 60 + hovered * 30 - Draw.width(label) / 2;
+            Draw.round(c, dx - 6, y + H - 22, Draw.width(label) + 12, 15, 6, 0xF6141226);
+            Draw.text(c, label, dx, y + H - 19, Draw.WHITE);
         }
     }
 
@@ -448,15 +476,14 @@ public class MenuScreen extends Screen {
         int accent = Config.accent();
         List<Cell> cells = layout();
         scrollTarget = Math.min(scrollTarget, maxScroll(cells));
-        clip(c, x + 50, y + LIST_TOP, x + W - 8, y + LIST_BOTTOM);
+        clip(c, x + 8, y + LIST_TOP, x + W - 8, y + LIST_BOTTOM);
         for (Cell cell : cells) {
             if (cell.y() > y + LIST_BOTTOM || cell.y() + cell.height() < y + LIST_TOP) continue;
             Features.Feature f = cell.feature();
             int cx = cell.x(), cy = cell.y();
             boolean on = f.on();
             boolean hover = inside(mouseX, mouseY, cx, cy, CELL, HEAD);
-            Draw.round(c, cx, cy, CELL, cell.height(), 8, hover ? 0x26FFFFFF : 0x14FFFFFF);
-            if (on) Draw.round(c, cx + 3, cy + 8, 2.5f, 13, 1, accent);
+            Draw.round(c, cx, cy, CELL, cell.height(), 8, on ? (hover ? 0x20FFFFFF : 0x16FFFFFF) : (hover ? 0x12FFFFFF : 0x08FFFFFF));
             boolean styled = f.styles().length > 0;
             String bind = Binds.name(f);
             String under = f == binding ? "нажмите клавишу (Del)" : styled ? f.styles()[Features.style(f.key()) % f.styles().length] : "";
@@ -471,7 +498,7 @@ public class MenuScreen extends Screen {
             Images.icon(c, "settings", cx + CELL - 53, cy + 9, 11, zoom(), gear || f == expanded ? -1 : Draw.MUTED);
             if (Features.children(f.key()) == null) {
                 Draw.round(c, cx + CELL - 34, cy + 9, 26, 11, 5.5f, on ? accent : 0xFF3B3853);
-                Draw.round(c, cx + CELL - 32 + (on ? 15 : 0), cy + 11, 7, 7, 3.5f, 0xFFFFFFFF);
+                Draw.round(c, cx + CELL - 32 + (on ? 15 : 0), cy + 11, 7, 7, 3.5f, on ? 0xFF12141F : 0xFF77758C);
             }
             if (cell.height() > HEAD) {
                 clip(c, cx, cy + HEAD, cx + CELL, cy + cell.height());
@@ -597,14 +624,32 @@ public class MenuScreen extends Screen {
             open(PROFILE);
             return true;
         }
-        for (int i = 0; i < ICONS.length; i++) {
-            if (inside(mouseX, mouseY, x + 11, y + 42 + i * 30, 22, 22)) {
+        int tx = x + 38;
+        for (int i = 0; i < 3; i++) {
+            if (inside(mouseX, mouseY, tx - 4, y + 10, Draw.width(TABS[i]) + 8, 20)) {
                 open(i);
                 return true;
             }
+            tx += Draw.width(TABS[i]) + 8;
         }
-        if (inside(mouseX, mouseY, x + 11, y + H - 32, 22, 22)) {
-            open(SETTINGS);
+        for (int i = 0; i < DOCK.length; i++) {
+            if (inside(mouseX, mouseY, x + W / 2 - 74 + i * 30, y + H - 2, 28, 22)) {
+                open(DOCK_TABS[i]);
+                return true;
+            }
+        }
+        if (tab >= FRIENDS && search.getText().isEmpty()) mouseX += 22;
+        if (tab == SETTINGS && !colors) {
+            for (int i = 0; i < ACCENT_HUES.length; i++) {
+                if (inside(mouseX, mouseY, x + 208 + i * 15, y + 44, 12, 12)) {
+                    Config.setColor("menu.rgb", java.awt.Color.HSBtoRGB(ACCENT_HUES[i], 0.52f, 1f));
+                    Config.save();
+                    return true;
+                }
+            }
+        }
+        if (tab == PROFILE && inside(mouseX, mouseY, x + W - 92, y + 206, 82, 18)) {
+            close();
             return true;
         }
         if (listing()) {
@@ -683,7 +728,7 @@ public class MenuScreen extends Screen {
                 chooseAvatar();
                 return true;
             }
-        } else if (inside(mouseX, mouseY, x + 120, y + 14, 78, 16)) {
+        } else if (inside(mouseX, mouseY, x + 120, y + 42, 78, 16)) {
             colors = !colors;
             if (colors) choose(part);
             return true;
@@ -718,7 +763,7 @@ public class MenuScreen extends Screen {
                 }
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(mouseX - (tab >= FRIENDS && search.getText().isEmpty() ? 22 : 0), mouseY, button);
     }
 
     @Override
@@ -757,7 +802,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double screenX, double screenY, int button, double deltaX, double deltaY) {
-        double mouseX = localX(screenX), mouseY = localY(screenY);
+        double mouseX = localX(screenX) + (tab >= FRIENDS && search.getText().isEmpty() ? 22 : 0), mouseY = localY(screenY);
         if (expanded != null) box(expanded).drag(mouseX, mouseY);
         if (sliding) roundness(mouseX);
         if (picker >= 0) paint(mouseX, mouseY);

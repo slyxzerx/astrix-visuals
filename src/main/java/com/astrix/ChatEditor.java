@@ -38,7 +38,8 @@ public final class ChatEditor {
                 HandFx.drag(mouseX, mouseY, s.height);
             });
             ScreenEvents.afterRender(screen).register((s, c, mouseX, mouseY, delta) -> {
-                if (editing) toggle(c, s.width, s.height, delta);
+                toggle(c, s.width, s.height, delta);
+                labels(c);
                 Popup.render(c);
             });
             ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scancode, modifiers) -> !Popup.key(key));
@@ -46,13 +47,21 @@ public final class ChatEditor {
             ScreenMouseEvents.allowMouseClick(screen).register((s, mouseX, mouseY, button) -> {
                 if (Popup.click(mouseX, mouseY, button)) return false;
                 int[] at = corner(s.width, s.height);
-                if (editing && mouseX >= at[0] && mouseX < at[0] + SW && mouseY >= at[1] && mouseY < at[1] + SH) {
+                if (mouseX >= at[0] && mouseX < at[0] + SW && mouseY >= at[1] && mouseY < at[1] + SH) {
                     if (button == 1) Config.set("gridCorner", ((int) Config.num("gridCorner", 0) + 1) % 4);
                     else Config.grid = mouseX < at[0] + SW / 2.0;
                     Config.save();
                     return false;
                 }
                 if (button == 0 && (Hud.clickSpotify(mouseX, mouseY) || Hud.clickMusic(mouseX, mouseY))) return false;
+                // The cross next to a panel's name switches the panel off
+                for (int i = 0; i < Config.COUNT && button == 0; i++) {
+                    int[] cross = cross(i);
+                    if (cross == null || mouseX < cross[0] || mouseX >= cross[0] + 9 || mouseY < cross[1] || mouseY >= cross[1] + 9) continue;
+                    Config.on[i] = false;
+                    Config.save();
+                    return false;
+                }
                 for (int i = 0; i < Config.COUNT; i++) {
                     int[] b = Hud.BOUNDS[i];
                     if (!Config.hud || !Config.on[i] || b[2] == 0 || mouseX < b[0] || mouseX >= b[0] + b[2]
@@ -94,6 +103,28 @@ public final class ChatEditor {
         });
     }
 
+    /** Where the cross of a panel's label sits, or null when the panel has no label. */
+    private static int[] cross(int i) {
+        int[] b = Hud.BOUNDS[i];
+        if (!Config.hud || !Config.on[i] || i == Config.HOTBAR || b[2] == 0 || b[1] < 10) return null;
+        int wide = Math.max(b[2], (int) (Draw.width(Config.NAMES[i]) * 0.7f) + 16);
+        return new int[]{b[0] + wide - 9, b[1] - 10};
+    }
+
+    private static void labels(DrawContext c) {
+        for (int i = 0; i < Config.COUNT; i++) {
+            int[] at = cross(i);
+            if (at == null) continue;
+            Draw.begin(c, Hud.BOUNDS[i][0] + 2, at[1] + 2, 0.7f);
+            Draw.round(c, 0, 1, 6, 6, 3, Draw.MUTED);
+            Draw.text(c, Config.NAMES[i], 9, 0, Draw.MUTED);
+            Draw.end(c);
+            Draw.begin(c, at[0], at[1], 0.7f);
+            Draw.text(c, "×", 3, 2, Draw.MUTED);
+            Draw.end(c);
+        }
+    }
+
     private static void grid(DrawContext c, int width, int height) {
         int rgb = Config.accent() & 0xFFFFFF;
         for (int x = 0; x < width; x += GRID) c.fill(x, 0, x + 1, height, 0x14000000 | rgb);
@@ -108,8 +139,8 @@ public final class ChatEditor {
         Draw.begin(c, at[0], at[1], 0.5f);
         Draw.round(c, 0, 0, 124, 20, 10, 0xEE0E0D1A);
         Draw.round(c, 2 + slide * 60, 2, 60, 16, 8, Config.accent());
-        Draw.text(c, "Сетка вкл", 32 - Draw.width("Сетка вкл") / 2, 6, Config.grid ? 0xFF100C24 : Draw.WHITE);
-        Draw.text(c, "Сетка выкл", 92 - Draw.width("Сетка выкл") / 2, 6, Config.grid ? Draw.WHITE : 0xFF100C24);
+        Draw.text(c, "Сетка", 32 - Draw.width("Сетка") / 2, 6, Config.grid ? 0xFF100C24 : Draw.WHITE);
+        Draw.text(c, "Свободно", 92 - Draw.width("Свободно") / 2, 6, Config.grid ? Draw.WHITE : 0xFF100C24);
         Draw.end(c);
     }
 

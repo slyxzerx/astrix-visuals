@@ -6,12 +6,13 @@ import net.minecraft.client.gui.DrawContext;
 public final class Popup {
     private static final int W = 204;
     /** The window is drawn 1.5 times smaller than its layout. */
-    private static final float S = 1f / 1.5f;
+    private static float S = 1f / 1.5f;
     private static Settings settings;
     private static int panel, x, y;
 
     public static void open(int id, double mouseX, double mouseY, int screenW, int screenH) {
         panel = id;
+        S = 1f / 1.5f;
         settings = new Settings(id);
         x = (int) Math.max(0, Math.min(mouseX, screenW - W * S));
         y = (int) Math.max(0, Math.min(mouseY, screenH - height() * S));
@@ -22,8 +23,9 @@ public final class Popup {
             if (!"hand".equals(f.key())) continue;
             panel = -1;
             settings = new Settings(f);
-            x = (int) Math.max(0, Math.min(mouseX, screenW - W * S));
-            y = (int) Math.max(0, Math.min(mouseY, screenH - height() * S));
+            S = Math.min(1f / 1.5f, (screenH - 24f) / height());
+            x = 6;
+            y = (int) Math.max(2, (screenH - 16 - height() * S) / 2);
         }
     }
 
