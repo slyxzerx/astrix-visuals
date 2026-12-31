@@ -69,9 +69,12 @@ public final class KillFx {
             Long hit = Combat.struck.get(e);
             if (Features.style("killWho") == 0 && (hit == null || now - hit > 10000)) continue;
             int kind = Features.style("killEffect");
+            // The list no longer has the seal (old number 6)
+            if (kind >= 6) kind++;
             if (kind == 3) {
-                kind = chance.nextInt(10);
+                kind = chance.nextInt(9);
                 if (kind == 3) kind = 10;
+                else if (kind == 6) kind = 9;
             }
             dead.add(e);
             ghosts.add(new Ghost(l, e.getPos(), l.bodyYaw, now, kind));
@@ -527,7 +530,6 @@ public final class KillFx {
         switch (g.kind) {
             case 4 -> fire(ctx, g, t, h, mid, forward, side);
             case 5 -> water(ctx, g, t, h, mid, forward, side);
-            case 6 -> seal(ctx, g, t, h, mid, forward, side);
             case 7 -> {
                 if (t < 0.4) bolt(g.origin, t);
                 double dust = ease((t - 0.9) / 2.2);
@@ -750,12 +752,12 @@ public final class KillFx {
 
     /* Joints in skin pixels: x to the fighter's right, y up, z forward. */
     private static final double[][] READY = {
-            {0, 12, 0}, {0, 24, 0.5}, {0, 32, 0.8},          // hips, neck, top of head
-            {2.3, 6, 0.8}, {2.6, 0, -1},                     // right knee, foot
-            {-2, 6.1, 1.8}, {-2, 0.2, 2.8},                  // left knee, foot
-            {6, 22.5, 0}, {7, 17, -0.5}, {7.8, 12.3, 1.5},   // right shoulder, elbow, hand
-            {-6, 22.5, 0}, {-7, 17, 0}, {-7, 11.8, 1.8},     // left shoulder, elbow, hand
-            {0.62, -0.55, 0.45}};                            // where the blade points
+            {0, 8, 0}, {0, 19.5, 1.5}, {0, 27.3, 2.2},       // low crouch: hips, neck, top of head
+            {5, 5, 1.8}, {6.2, 0.2, 0},                      // right knee, foot
+            {-5, 5, 2.8}, {-6.5, 0.2, 2.5},                  // left knee, foot
+            {6, 18, 1.2}, {7.5, 13, 3.5}, {2.5, 13, 7},      // right shoulder, elbow, hand
+            {-6, 18, 1.2}, {-4, 13, 5}, {1.5, 14.8, 7.2},    // left arm: both hands on the hilt
+            {0.6, 0.78, 0.15}};                              // blade raised up to the side
     private static final double[][] STRUCK = {
             {0, 7.5, 0}, {0.3, 19, 2.5}, {0, 26.8, 3.5},
             {5, 4.5, -4.5}, {8, 0.2, -8.5},
@@ -805,7 +807,7 @@ public final class KillFx {
         Vec3d wide = aim.crossProduct(new Vec3d(0.3, 1, 0.3)).normalize().multiply(0.13);
         Vec3d pommel = grip.subtract(aim.multiply(0.25)), tip = grip.add(aim.multiply(1.45));
         WorldFx.textured("sword", new Vec3d[]{pommel.subtract(wide), pommel.add(wide), tip.add(wide), tip.subtract(wide)},
-                new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha << 24 | (water ? 0xD8FAFF : 0xE4EEFF));
+                new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, alpha << 24 | (water ? 0x9FE8FF : 0xFF6A55));
     }
 
     /**
@@ -856,65 +858,6 @@ public final class KillFx {
             jagged(from, from.add(r.nextDouble() * 5 - 2.5, -r.nextDouble() * 4, r.nextDouble() * 5 - 2.5), 0.8, 0x8FB6FF, a * 0.6f, roll + i);
         }
         WorldFx.sprite("glow", at.add(0, 0.6, 0), 3.5f, WorldFx.alpha(a * 0.8f, 0xCFE0FF));
-    }
-
-    /** A dark crystal behind the target catches it with tentacles, pulls it in, drops and crumbles. */
-    private static void seal(WorldRenderContext ctx, Ghost g, double t, double h, Vec3d mid, Vec3d forward, Vec3d side) {
-        Vec3d shift = forward.multiply(-1.7).add(side.multiply(-1.5));
-        double drop = ease((t - 2.9) / 0.4);
-        Vec3d home = g.origin.add(shift).add(0, h * 0.6 + 1.0 + Math.sin(t * 3) * 0.08, 0);
-        Vec3d at = home.lerp(g.origin.add(shift).add(0, 0.55, 0), drop * drop);
-        double grow = ease(t / 0.6), crumble = ease((t - 3.5) / 1.2);
-        double pull = ease((t - 1.9) / 0.85);
-        Vec3d centre = g.origin.add(mid);
-        Vec3d target = centre.lerp(at, pull);
-        float rune = (float) (ease(t / 0.5) * (1 - ease((t - 2.6) / 0.5)));
-        if (rune > 0.02f) {
-            WorldFx.ground("textures/fx/runes.png", g.origin.add(0, 0.02, 0), 1.4, t * 1.5, WorldFx.alpha(rune, 0xA070FF));
-        }
-        if (t < 2.75) {
-            double size = 1 - pull * 0.97;
-            List<Piece> small = new ArrayList<>(g.model.size());
-            for (Piece p : g.model) {
-                Point[] q = new Point[4];
-                for (int i = 0; i < 4; i++) {
-                    Point o = p.q[i];
-                    q[i] = new Point(mid.add(o.p.subtract(mid).multiply(size)), o.color, o.u, o.v, o.overlay, o.light, o.nx, o.ny, o.nz);
-                }
-                small.add(new Piece(p.layer, q));
-            }
-            part(ctx, g, small, target.subtract(g.origin).subtract(mid), mid, new Vec3d(0, 1, 0), pull * pull * 9, 0, 1 - pull * 0.6, null);
-            for (int i = 0; i < 12; i++) {
-                double delay = 0.35 + seed(i * 3 + 1) * 0.85;
-                double reach = ease((t - delay) / (0.35 + seed(i * 3 + 2) * 0.5));
-                if (reach <= 0) continue;
-                // Each one leaves in its own direction; some go straight, others bend far
-                double turn = i * 2.4 + seed(i) * 1.5, lift = (seed(i + 40) - 0.45) * 2.2;
-                Vec3d out = new Vec3d(Math.cos(turn), lift, Math.sin(turn)).normalize();
-                double bend = i % 3 == 0 ? 0.15 : 0.7 + seed(i + 80) * 1.2;
-                Vec3d start = at.add(out.multiply(0.3));
-                Vec3d end = target.add(out.x * 0.28 * (1 - pull), (seed(i + 9) - 0.5) * h * 0.7 * (1 - pull), out.z * 0.28 * (1 - pull));
-                Vec3d c1 = start.add(out.multiply(bend * 1.5 * (1 - pull * 0.8)));
-                Vec3d c2 = end.add(out.multiply(bend * (1 - pull * 0.8)));
-                Vec3d previous = start;
-                for (int k = 1; k <= 26; k++) {
-                    double u = k / 26.0 * reach, v = 1 - u;
-                    double wave = Math.sin(u * 9 - t * 7 + i * 1.7) * 0.11 * bend * Math.sin(Math.PI * u) * (1 - pull);
-                    Vec3d next = start.multiply(v * v * v).add(c1.multiply(3 * v * v * u)).add(c2.multiply(3 * v * u * u))
-                            .add(end.multiply(u * u * u)).add(wave, wave * 0.7, -wave);
-                    double thick = 0.085 * grow * (1 - (k - 1) / 26.0) + 0.012, thinner = 0.085 * grow * (1 - k / 26.0) + 0.012;
-                    tube(previous, next, thick, thinner, k % 2 == 0 ? 0x3A1C5C : 0x2C1448, 1f);
-                    previous = next;
-                }
-                WorldFx.sprite("glow", previous, 0.09f, WorldFx.alpha(0.9f, 0xC89CFF));
-            }
-        }
-        crystal(at, 0.55 * grow * (1 - crumble), t * 1.6 * (1 - drop), (float) (1 - crumble));
-        for (int i = 0; i < 500 && crumble > 0 && crumble < 1; i++) {
-            double a = seed(i) * Math.PI * 2, r = seed(i + 3) * (0.25 + 0.8 * crumble);
-            speck(at.add(Math.cos(a) * r, (seed(i + 5) - 0.5) * 1.2 * (1 - crumble) - 0.5 * crumble, Math.sin(a) * r),
-                    0.008 + seed(i + 7) * 0.014, WorldFx.alpha((float) (1 - crumble), seed(i + 8) > 0.5 ? 0x6A4A9A : 0x2A1844));
-        }
     }
 
     private static void crystal(Vec3d c, double r, double turn, float a) {

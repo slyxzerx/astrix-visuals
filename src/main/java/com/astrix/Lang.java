@@ -92,6 +92,12 @@ public final class Lang {
         put("Аккаунты", "Accounts");
         put("Выход", "Quit");
         put("Цвет главного фона", "Main background color");
+        put("Аврора", "Aurora");
+        put("Лава", "Lava");
+        put("Лотос", "Lotus");
+        put("Иней", "Frost");
+        put("Свет", "Light");
+        put("Дым", "Smoke");
         put("Водный мечник", "Water swordsman");
         put("Волна", "Wave");
         put("Волны", "Waves");

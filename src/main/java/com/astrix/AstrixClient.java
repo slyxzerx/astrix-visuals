@@ -26,6 +26,11 @@ public class AstrixClient implements ClientModInitializer {
         Combat.register();
         Anim.register();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (screen instanceof net.minecraft.client.gui.screen.GameMenuScreen) {
+                net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register((s, context, mx, my, delta) ->
+                        Draw.text(context, "Astrix Visuals " + net.minecraft.SharedConstants.getGameVersion().getName(),
+                                6, s.height - 14, Draw.WHITE));
+            }
             if (screen instanceof net.minecraft.client.gui.screen.option.OptionsScreen) {
                 net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen).add(
                         net.minecraft.client.gui.widget.ButtonWidget.builder(net.minecraft.text.Text.literal("Цвет главного фона"),

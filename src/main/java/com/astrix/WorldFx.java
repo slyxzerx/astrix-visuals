@@ -177,7 +177,7 @@ public final class WorldFx {
         jumps.removeIf(j -> now - j.time > 600 + Features.value("jumpCircle", 1) * 1400);
         if (player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001) trail.addFirst(new Mark(player.getPos(), now));
         long life = (long) (250 + Features.value("trails", 1) * 2000);
-        while (!trail.isEmpty() && now - trail.peekLast().time > life) trail.removeLast();
+        while (!trail.isEmpty() && now - trail.peekLast().time > (Features.style("trails") == 8 ? life + 1000 : life)) trail.removeLast();
 
         int kind = Features.style("trails");
         if (Config.flag("trails") && (kind == 1 || kind == 3) && player.squaredDistanceTo(player.prevX, player.prevY, player.prevZ) > 0.001) {
@@ -1012,6 +1012,8 @@ public final class WorldFx {
                         }
                     }
                 }
+                case 13 -> lotus(c, r, t, rgb, fade);
+                case 14 -> frost(c, r, rgb, fade);
                 case 5 -> {
                     circle(c, r, 0.022f, rgb, fade, 0);
                     ground("textures/logo.png", c.add(0, 0.01, 0), r * 0.75, t * 3, alpha(fade, rgb));
@@ -1178,6 +1180,132 @@ public final class WorldFx {
         sprite("glow", at, length * 0.55f, alpha(shine * 0.6f, rgb));
     }
 
+    /** A see-through flower that opens and fades, inside a wavy ring. */
+    private static void lotus(Vec3d c, double r, double t, int rgb, float fade) {
+        double open = 1 - Math.pow(1 - Math.min(1, t * 1.8), 3);
+        for (int layer = 0; layer < 3; layer++) {
+            int petals = 8 - layer;
+            double length = r * (1 - layer * 0.27) * (0.35 + 0.65 * open), lift = length * (0.12 + layer * 0.28);
+            for (int p = 0; p < petals; p++) {
+                double a = Math.PI * 2 * p / petals + layer * 0.45 + t * 0.6;
+                Vec3d[] left = new Vec3d[9], right = new Vec3d[9], middle = new Vec3d[9];
+                for (int i = 0; i < 9; i++) {
+                    double u = i / 8.0, wide = Math.sin(Math.PI * Math.pow(u, 0.8)) * 0.34 / Math.max(0.3, u + 0.15);
+                    Vec3d at = around(c, a, length * u).add(0, 0.02 + layer * 0.015 + lift * u * u, 0);
+                    middle[i] = at;
+                    left[i] = around(at, a + Math.PI / 2, length * u * wide);
+                    right[i] = around(at, a - Math.PI / 2, length * u * wide);
+                }
+                int edge = alpha(fade * 0.6f, rgb), heart = alpha(fade * 0.18f, 0xFFFFFF);
+                for (int i = 0; i < 8; i++) {
+                    glow(middle[i], heart, left[i], edge, left[i + 1], edge, middle[i + 1], heart);
+                    glow(middle[i], heart, right[i], edge, right[i + 1], edge, middle[i + 1], heart);
+                    line(left[i], left[i + 1], 0.006f, alpha(fade * 0.8f, 0xFFFFFF));
+                    line(right[i], right[i + 1], 0.006f, alpha(fade * 0.8f, 0xFFFFFF));
+                }
+            }
+        }
+        sprite("glow", c.add(0, 0.15, 0), (float) (r * 0.25), alpha(fade, 0xFFFFFF));
+        Vec3d previous = null;
+        for (int i = 0; i <= 96; i++) {
+            double a = Math.PI * 2 * i / 96;
+            Vec3d p = around(c, a, r * (1.08 + 0.07 * Math.sin(a * 9 + t * 6))).add(0, 0.015, 0);
+            if (previous != null) beam(previous, p, 0.012f, rgb, fade * 0.7f);
+            previous = p;
+        }
+    }
+
+    /** A six-armed snowflake with side branches. */
+    private static void frost(Vec3d c, double r, int rgb, float fade) {
+        Vec3d base = c.add(0, 0.02, 0);
+        for (int arm = 0; arm < 6; arm++) {
+            double a = arm * Math.PI / 3;
+            beam(base, around(base, a, r), 0.03f, rgb, fade);
+            line(base, around(base, a, r), 0.012f, alpha(fade, 0xFFFFFF));
+            for (int twig = 1; twig <= 4; twig++) {
+                Vec3d from = around(base, a, r * (0.18 + twig * 0.17));
+                double length = r * (0.3 - twig * 0.045);
+                for (int side = -1; side <= 1; side += 2) {
+                    Vec3d end = around(from, a + side * 0.85, length);
+                    beam(from, end, 0.018f, rgb, fade * 0.9f);
+                    Vec3d half = from.lerp(end, 0.55);
+                    beam(half, around(half, a, length * 0.35), 0.01f, rgb, fade * 0.7f);
+                }
+            }
+            beam(around(base, a, r * 0.2), around(base, a + Math.PI / 3, r * 0.2), 0.014f, rgb, fade);
+        }
+        for (int i = 0; i < 48; i++) {
+            double a = Math.PI * 2 * i / 48, b = Math.PI * 2 * (i + 1) / 48;
+            int none = alpha(0f, rgb), soft = alpha(fade * 0.22f, rgb);
+            glow(base, soft, around(base, a, r), none, around(base, b, r), none, base, soft);
+        }
+    }
+
+    /** "Свет": one thick flowing ribbon from the back. "Дым": several thin streams with sparks. */
+    private static void streams(int rgb, boolean smoke) {
+        if (trail.size() < 3) return;
+        long now = System.currentTimeMillis();
+        long life = (long) (250 + Features.value("trails", 1) * 2000);
+        double thick = 0.05 + Features.value("trails", 0) * 0.22;
+        double height = 0.3 + Features.value("trails", 2) * 1.0;
+        Mark[] marks = trail.toArray(new Mark[0]);
+        int count = smoke ? 5 : 3;
+        for (int strand = 0; strand < count; strand++) {
+            Vec3d previous = null;
+            float before = 0;
+            for (int i = 0; i < marks.length; i++) {
+                float left = Math.max(0, 1 - (now - marks[i].time) / (float) life);
+                Vec3d way = marks[Math.max(0, i - 1)].pos.subtract(marks[Math.min(marks.length - 1, i + 1)].pos);
+                Vec3d side = new Vec3d(-way.z, 0, way.x);
+                side = side.lengthSquared() < 1.0e-8 ? Vec3d.ZERO : side.normalize();
+                double wave = Math.sin(marks[i].time / 130.0 + strand * 2.3) * (1 - left);
+                double off = smoke ? (strand - 2) * thick * 0.9 + wave * 0.12 : wave * (strand - 1) * 0.3;
+                Vec3d p = marks[i].pos.add(side.multiply(off))
+                        .add(0, smoke ? 0.12 + Math.abs(strand - 2) * 0.03 : height + wave * (strand - 1) * 0.15, 0);
+                if (previous != null) {
+                    double w = smoke ? thick * 0.35 : thick * (strand == 0 ? 1.0 : 0.3);
+                    beam(previous, p, (float) (w * before), (float) (w * left), rgb, before, left);
+                    if (smoke || strand == 0) {
+                        line(previous, p, (float) (w * 0.45 * left), alpha(left, 0xFFFFFF));
+                    }
+                    if (i % 4 == 0 && strand == 1) {
+                        double drift = 1 - left;
+                        sprite("glow", p.add(side.multiply(Math.sin(marks[i].time) * 0.3 * drift)).add(0, drift * 0.5, 0),
+                                0.045f, alpha(left, 0xFFFFFF));
+                    }
+                }
+                previous = p;
+                before = left;
+            }
+        }
+    }
+
+    /** Jagged flickering bolts left lying on the ground along the way. */
+    private static void bolts(int rgb) {
+        long now = System.currentTimeMillis();
+        long life = (long) (600 + Features.value("trails", 1) * 2400);
+        double spread = 0.3 + Features.value("trails", 0) * 1.3;
+        int each = 1 + Math.round(Features.value("trails", 4) * 3);
+        int n = 0;
+        for (Mark mark : trail) {
+            if (n++ % 3 != 0) continue;
+            float left = Math.max(0, 1 - (now - mark.time) / (float) life);
+            if (left <= 0) continue;
+            for (int bolt = 0; bolt < each; bolt++) {
+                int seed = (int) Math.floorMod(mark.time * 31 + bolt * 977 + now / 90, 3900L);
+                double a = SEEDS[seed][0] * Math.PI * 2;
+                Vec3d from = mark.pos.add((SEEDS[seed][1] - 0.5) * spread, 0.04, (SEEDS[seed][2] - 0.5) * spread);
+                for (int step = 0; step < 4; step++) {
+                    float[] s = SEEDS[seed + step + 1];
+                    Vec3d to = around(from, a + (s[0] - 0.5) * 2.2, 0.08 + s[1] * 0.18);
+                    beam(from, to, 0.022f, rgb, left);
+                    line(from, to, 0.007f, alpha(left, 0xFFFFFF));
+                    from = to;
+                }
+            }
+        }
+    }
+
     private static void trails(int rgb) {
         // Hidden in first person, seen with F5
         if (mc.options.getPerspective().isFirstPerson()) return;
@@ -1188,6 +1316,11 @@ public final class WorldFx {
         }
         if (style == 6) {
             swords(rgb);
+            return;
+        }
+        if (style >= 7) {
+            if (style == 8) bolts(rgb);
+            else streams(rgb, style == 9);
             return;
         }
         if (style == 2) {
